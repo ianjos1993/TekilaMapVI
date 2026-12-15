@@ -1,0 +1,14 @@
+build/
+build-installer/
+dist/
+installer/payload.zip
+build-log.txt
+release-log.txt
+*.user
+.build-request
+.build-status
+.build-agent.lock
+tools/i18n/mt/
+assets/TekilaMap-fotos-*.zip
+data/leonidapedia/
+research/

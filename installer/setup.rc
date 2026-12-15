@@ -1,0 +1,31 @@
+#include <winres.h>
+#include "version.h"
+
+1 ICON "tekila.ico"
+1 RT_MANIFEST "setup.manifest"
+101 RCDATA "payload.zip"
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION TEKILA_VERSION_RC
+ PRODUCTVERSION TEKILA_VERSION_RC
+ FILEOS 0x40004L
+ FILETYPE 0x1L
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "041604b0"
+    BEGIN
+      VALUE "CompanyName", "Andyz0x"
+      VALUE "FileDescription", "Tekila Map - instalador"
+      VALUE "FileVersion", TEKILA_VERSION_STR
+      VALUE "ProductName", "Tekila Map"
+      VALUE "ProductVersion", TEKILA_VERSION_STR
+      VALUE "OriginalFilename", "TekilaMap-Setup.exe"
+      VALUE "LegalCopyright", "Mapa: Open GTA 6 Map (CC BY 4.0); nomes: gtadb.org (CC BY 4.0); icones: Lucide (ISC)"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x416, 1200
+  END
+END

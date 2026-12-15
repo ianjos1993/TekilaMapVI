@@ -1,0 +1,9 @@
+{
+  "name": "Tekila Map",
+  "id": "tekila-map",
+  "version": "0.5.4",
+  "language": "cpp",
+  "template": "blank",
+  "targets": ["pc"],
+  "sdk": "ScriptHook VI SDK API"
+}

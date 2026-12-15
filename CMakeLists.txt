@@ -1,0 +1,15 @@
+cmake_minimum_required(VERSION 3.24)
+project(tekila_map LANGUAGES C CXX)
+
+set(SHVI_PLATFORM win64 CACHE STRING "Build Tekila Map as a VODKA/ScriptHook VI .asi")
+set(SHVI_BUILD_SIM OFF CACHE BOOL "Avoid building the optional SDK simulator")
+
+if(NOT DEFINED SHVI_SDK_ROOT)
+  if(DEFINED ENV{SHVI_SDK})
+    set(SHVI_SDK_ROOT "$ENV{SHVI_SDK}")
+  else()
+    message(FATAL_ERROR "Set SHVI_SDK_ROOT to a ScriptHook VI SDK checkout")
+  endif()
+endif()
+include("${SHVI_SDK_ROOT}/sdk/cmake/ShviMod.cmake")
+shvi_add_mod(tekila_map SOURCES src/main.cpp)
