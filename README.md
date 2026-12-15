@@ -65,8 +65,8 @@ python tools/build_sync.py
 
 ## Autores
 
-- **Andyz0x (Igor)**, clã UnBroken (UnBK): idealização, testes no jogo e direção do projeto.
-- **Claude (Anthropic)**: programação, pesquisa de dados e ferramentas, em parceria com o Andyz0x.
+- **Andyz0x (Igor)**, clã UnBroken (UnBK): idealização, desenvolvimento, testes no jogo e direção do projeto.
+- **Claude (Anthropic) e Codex (OpenAI)**: assistência no desenvolvimento, pesquisa e ferramentas.
 
 ## Créditos
 
@@ -75,3 +75,35 @@ Veja [DATA-SOURCES.md](DATA-SOURCES.md). Mapa, pinos e pontos: Open GTA 6 Map (f
 Nomes de regiões e bairros: gtadb.org and all contributors, CC BY 4.0. Ícones: Lucide (ISC).
 Chaves dos coletáveis: NotHGM/gta6-hash-database (MIT). Posições verificadas: GTAVIMap por jeanropke.
 Projeto de fã, não afiliado à Rockstar Games ou Take-Two.
+
+---
+
+# English
+
+Tekila Map VI is a full-screen map of Leonida for GTA VI on VODKA with ScriptHook VI. Press **Home** to open it. Explore over 8,800 points in 55 categories, search locations, inspect details, set game-map markers and GPS routes, and track collectibles.
+
+## Game synchronization
+
+The mod reads collectible progress from the currently loaded save approximately every five seconds, including items collected before installation. Verified points are marked automatically. Other points can be learned as you collect them or marked manually.
+
+## For players
+
+Download the installer or manual ZIP from [Releases](https://github.com/ianjos1993/TekilaMapVI/releases). See `assets/TekilaMap/LEIA-ME.txt` for the included guide. Requires VODKA and ScriptHook VI. Use in story mode only.
+
+## For developers
+
+- `src/main.cpp` contains the plugin. `src/catalog.inc` and `src/sync.inc` contain generated catalog and synchronization data.
+- `tools/build_catalog.py`, `tools/enrich_catalog.py`, and `tools/build_sync.py` generate the catalog, translations and verified links. See `tools/i18n/README.md` for translation tooling.
+- `installer/` contains the Win32 installer. `build-and-install.bat` builds and installs locally. `make-release.bat` generates the release files in `dist/`.
+
+Build requirements are Visual Studio 2022 Build Tools with C++ and CMake, and the ScriptHook VI SDK. Set `SHVI_SDK` to the SDK checkout path.
+
+## Known compatibility issues
+
+- **Tekila Trainer:** load `ScriptHookVI.dll` after `tekila-trainer.dll` to avoid the map becoming invisible.
+- **PandaMart:** a crash was reproduced with both mods enabled. Disable one before starting the game.
+- **TrueKeys:** when launching outside the VODKA launcher, set `Enabled = 0` in VODKA's `bindings.ini` to avoid conflicting menu clicks.
+
+## Development and credits
+
+Developed by **Andyz0x (Igor)** of UnBroken (UnBK), with assistance from **Claude (Anthropic)** and **Codex (OpenAI)**. See [DATA-SOURCES.md](DATA-SOURCES.md) for data and icon credits. This is a fan project and is not affiliated with Rockstar Games or Take-Two.
