@@ -941,13 +941,25 @@ bool game_is_foreground() {
 // Only for a moment after closing: a flag left over by any other path never eats a later click.
 std::atomic<bool> g_swallowL{false}, g_swallowR{false};
 std::atomic<unsigned long long> g_closedAtMs{0};
+std::atomic<unsigned long long> g_blockUntilMs{0};
 std::atomic<int> g_leftClicksPassed{0};
+
+bool block_game_input() {
+    if (g_captureInput.load()) return true;
+    const unsigned long long until = g_blockUntilMs.load();
+    return until != 0 && GetTickCount64() < until;
+}
 
 LRESULT CALLBACK mouse_hook(int code, WPARAM wParam, LPARAM lParam) {
     if (code == HC_ACTION && !g_captureInput.load()) {
+        const bool grace = block_game_input();
         const bool recent = GetTickCount64() - g_closedAtMs.load() < 1500;
-        if (wParam == WM_LBUTTONUP && g_swallowL.exchange(false) && recent) return 1;
-        if (wParam == WM_RBUTTONUP && g_swallowR.exchange(false) && recent) return 1;
+        if (wParam == WM_LBUTTONUP && (grace || (g_swallowL.exchange(false) && recent))) { g_swallowL = false; return 1; }
+        if (wParam == WM_RBUTTONUP && (grace || (g_swallowR.exchange(false) && recent))) { g_swallowR = false; return 1; }
+        if (grace && (wParam == WM_LBUTTONDOWN || wParam == WM_RBUTTONDOWN || wParam == WM_MBUTTONDOWN ||
+                      wParam == WM_MBUTTONUP || wParam == WM_XBUTTONDOWN || wParam == WM_XBUTTONUP ||
+                      wParam == WM_MOUSEWHEEL || wParam == WM_MOUSEHWHEEL))
+            return 1;
         if (wParam == WM_LBUTTONDOWN && game_is_foreground()) ++g_leftClicksPassed;
     }
     if (code == HC_ACTION && g_captureInput.load() && game_is_foreground()) {
@@ -1002,14 +1014,213 @@ LRESULT CALLBACK keyboard_hook(int code, WPARAM wParam, LPARAM lParam) {
 
 // The mouse hook exists only while the map is open (and a moment after it closes, for the last release):
 // with the map closed the mouse goes to the game with nothing of Tekila Map in between.
+// Raw Input is also redirected to a private HWND_MESSAGE sink (and existing raw-input sinks like
+// VODKA, TrueKeys and VISE are subclassed) so WH_MOUSE_LL-bypassing WM_INPUT packets cannot reach
+// the game while the map is open.
 constexpr UINT kMsgMouseHookOn = WM_APP + 21, kMsgMouseHookOff = WM_APP + 22;
+constexpr UINT kMsgRawCaptureOn = WM_APP + 23, kMsgRawCaptureOff = WM_APP + 24;
 std::atomic<DWORD> g_hookThreadId{0};
 std::atomic<bool> g_mouseHooked{false};
+std::atomic<bool> g_rawCaptureRequested{false};
+
+HWND g_rawSinkWnd = nullptr;
+constexpr std::size_t kMaxRawSinks = 16;
+std::array<std::atomic<std::uintptr_t>, kMaxRawSinks> g_rawSinkHwnd{};
+std::array<std::atomic<std::uintptr_t>, kMaxRawSinks> g_rawSinkOrig{};
+
+struct RawCaptureSlot {
+    bool active = false;
+    HWND owner = nullptr;
+    bool hasSaved = false;
+    DWORD savedFlags = 0;
+    HWND savedTarget = nullptr;
+};
+RawCaptureSlot g_rawMouseSlot{}, g_rawKbdSlot{};
+bool g_loggedRawCapture = false;
+
+LRESULT CALLBACK game_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
+
+bool is_mouse_or_kbd_raw_input(LPARAM lParam) {
+    RAWINPUTHEADER hdr{};
+    UINT sz = sizeof(hdr);
+    if (GetRawInputData(reinterpret_cast<HRAWINPUT>(lParam), RID_HEADER, &hdr, &sz, sizeof(hdr)) == static_cast<UINT>(-1))
+        return false;
+    return hdr.dwType == RIM_TYPEMOUSE || hdr.dwType == RIM_TYPEKEYBOARD;
+}
+
+LRESULT CALLBACK own_raw_sink_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    if (msg == WM_INPUT) {
+        DefWindowProcW(hwnd, msg, wParam, lParam);
+        return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+LRESULT CALLBACK raw_sink_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    const auto key = reinterpret_cast<std::uintptr_t>(hwnd);
+    WNDPROC orig = nullptr;
+    std::size_t slotIdx = kMaxRawSinks;
+    for (std::size_t i = 0; i < kMaxRawSinks; ++i) {
+        if (g_rawSinkHwnd[i].load() == key) {
+            orig = reinterpret_cast<WNDPROC>(g_rawSinkOrig[i].load());
+            slotIdx = i;
+            break;
+        }
+    }
+    if (msg == WM_NCDESTROY) {
+        if (slotIdx < kMaxRawSinks) {
+            g_rawSinkHwnd[slotIdx].store(0);
+            g_rawSinkOrig[slotIdx].store(0);
+        }
+    } else if (block_game_input()) {
+        if (msg == WM_INPUT && is_mouse_or_kbd_raw_input(lParam)) {
+            DefWindowProcW(hwnd, msg, wParam, lParam);
+            return 0;
+        }
+        if ((msg >= WM_MOUSEMOVE && msg <= WM_MOUSEHWHEEL) || msg == WM_XBUTTONDOWN || msg == WM_XBUTTONUP ||
+            msg == WM_XBUTTONDBLCLK)
+            return 0;
+    }
+    return orig ? CallWindowProcW(orig, hwnd, msg, wParam, lParam) : DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+void subclass_raw_sink(HWND target) {
+    if (!target || target == g_rawSinkWnd || target == g_gameWnd || !IsWindow(target)) return;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(target, &pid);
+    if (pid != GetCurrentProcessId()) return;
+    const auto key = reinterpret_cast<std::uintptr_t>(target);
+    for (const auto& s : g_rawSinkHwnd) if (s.load() == key) return;
+    const auto our = reinterpret_cast<LONG_PTR>(&raw_sink_wndproc);
+    const LONG_PTR cur = GetWindowLongPtrW(target, GWLP_WNDPROC);
+    if (!cur || cur == our || cur == reinterpret_cast<LONG_PTR>(&game_wndproc) ||
+        cur == reinterpret_cast<LONG_PTR>(&own_raw_sink_wndproc) ||
+        cur == reinterpret_cast<LONG_PTR>(&DefWindowProcW) || cur == reinterpret_cast<LONG_PTR>(&DefWindowProcA))
+        return;
+    for (std::size_t i = 0; i < kMaxRawSinks; ++i) {
+        std::uintptr_t empty = 0;
+        if (!g_rawSinkHwnd[i].compare_exchange_strong(empty, key)) continue;
+        g_rawSinkOrig[i].store(static_cast<std::uintptr_t>(cur));
+        const LONG_PTR prev = SetWindowLongPtrW(target, GWLP_WNDPROC, our);
+        if (!prev || prev == our) {
+            g_rawSinkHwnd[i].store(0);
+            g_rawSinkOrig[i].store(0);
+        } else {
+            g_rawSinkOrig[i].store(static_cast<std::uintptr_t>(prev));
+        }
+        break;
+    }
+}
+
+std::vector<RAWINPUTDEVICE> query_raw_devices() {
+    UINT count = 0;
+    const UINT sz = sizeof(RAWINPUTDEVICE);
+    if (GetRegisteredRawInputDevices(nullptr, &count, sz) == static_cast<UINT>(-1) && count == 0) return {};
+    if (count == 0) return {};
+    std::vector<RAWINPUTDEVICE> list(count);
+    const UINT got = GetRegisteredRawInputDevices(list.data(), &count, sz);
+    if (got == static_cast<UINT>(-1)) return {};
+    list.resize(got);
+    return list;
+}
+
+bool query_raw_device(USHORT usage, RAWINPUTDEVICE& out) {
+    for (const auto& d : query_raw_devices()) {
+        if (d.usUsagePage == 0x01 && d.usUsage == usage) { out = d; return true; }
+    }
+    return false;
+}
+
+void install_raw_sinks() {
+    for (const auto& dev : query_raw_devices()) {
+        if (dev.usUsagePage == 0x01 && (dev.usUsage == 0x02 || dev.usUsage == 0x06)) subclass_raw_sink(dev.hwndTarget);
+    }
+    const DWORD myPid = GetCurrentProcessId();
+    for (HWND child = nullptr; (child = FindWindowExW(HWND_MESSAGE, child, nullptr, nullptr)) != nullptr;) {
+        DWORD pid = 0;
+        GetWindowThreadProcessId(child, &pid);
+        if (pid != myPid) continue;
+        wchar_t clsBuf[128]{};
+        const int n = GetClassNameW(child, clsBuf, 128);
+        if (n <= 0) continue;
+        std::wstring cls(clsBuf, static_cast<std::size_t>(n));
+        for (wchar_t& c : cls) if (c >= L'A' && c <= L'Z') c = static_cast<wchar_t>(c + 32);
+        if (cls.find(L"raw") != std::wstring::npos || cls.find(L"mouse") != std::wstring::npos ||
+            cls.find(L"input") != std::wstring::npos || cls.find(L"truekey") != std::wstring::npos ||
+            cls.find(L"vise") != std::wstring::npos || cls.find(L"sdl") != std::wstring::npos)
+            subclass_raw_sink(child);
+    }
+}
+
+void sync_raw_slot(RawCaptureSlot& slot, USHORT usage, bool want) {
+    const UINT sz = sizeof(RAWINPUTDEVICE);
+    if (want) {
+        if (!g_rawSinkWnd || !IsWindow(g_rawSinkWnd)) return;
+        RAWINPUTDEVICE cur{};
+        const bool hasCur = query_raw_device(usage, cur);
+        if (hasCur && cur.hwndTarget == g_rawSinkWnd) return;
+        if (hasCur) {
+            slot.hasSaved = true;
+            slot.savedFlags = cur.dwFlags;
+            slot.savedTarget = cur.hwndTarget;
+            subclass_raw_sink(cur.hwndTarget);
+        } else if (!slot.active) {
+            slot.hasSaved = false;
+            slot.savedFlags = 0;
+            slot.savedTarget = nullptr;
+        }
+        // Redirect process-wide Raw Input for this HID usage to our sink without RIDEV_NOLEGACY so
+        // normal cursor / WH_MOUSE_LL events still work while VODKA/TrueKeys/VISE get no WM_INPUT.
+        RAWINPUTDEVICE dev{0x01, usage, RIDEV_INPUTSINK, g_rawSinkWnd};
+        if (RegisterRawInputDevices(&dev, 1, sz)) {
+            slot.active = true;
+            slot.owner = g_rawSinkWnd;
+            if (!g_loggedRawCapture && usage == 0x02) {
+                g_loggedRawCapture = true;
+                log_line("Tekila Map: captura de Raw Input ativa enquanto o mapa esta aberto");
+            }
+        }
+    } else if (slot.active) {
+        const bool hadSaved = slot.hasSaved;
+        const DWORD savedFlags = slot.savedFlags;
+        const HWND savedTarget = slot.savedTarget;
+        const HWND owner = slot.owner;
+        slot = RawCaptureSlot{};
+        RAWINPUTDEVICE cur{};
+        const bool hasCur = query_raw_device(usage, cur);
+        if (!hasCur || cur.hwndTarget == owner) {
+            if (hadSaved && (!savedTarget || IsWindow(savedTarget))) {
+                RAWINPUTDEVICE dev{0x01, usage, savedFlags, savedTarget};
+                RegisterRawInputDevices(&dev, 1, sz);
+            } else {
+                RAWINPUTDEVICE dev{0x01, usage, RIDEV_REMOVE, nullptr};
+                RegisterRawInputDevices(&dev, 1, sz);
+            }
+        }
+    }
+}
+
+void sync_raw_input_capture(bool want) {
+    if (want) install_raw_sinks();
+    sync_raw_slot(g_rawMouseSlot, 0x02, want);
+    sync_raw_slot(g_rawKbdSlot, 0x06, want);
+}
+
+void create_raw_sink_window(HINSTANCE instance) {
+    WNDCLASSEXW wc{};
+    wc.cbSize = sizeof(wc);
+    wc.lpfnWndProc = &own_raw_sink_wndproc;
+    wc.hInstance = instance;
+    wc.lpszClassName = L"TekilaMapRawSink";
+    RegisterClassExW(&wc);
+    g_rawSinkWnd = CreateWindowExW(0, wc.lpszClassName, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, instance, nullptr);
+}
 
 void input_hook_thread() {
     HINSTANCE instance = GetModuleHandleW(nullptr);
     MSG msg;
     PeekMessageW(&msg, nullptr, WM_USER, WM_USER, PM_NOREMOVE); // makes this thread's message queue
+    create_raw_sink_window(instance);
     g_hookThreadId = GetCurrentThreadId();
     HHOOK mouse = nullptr;
     HHOOK keyboard = SetWindowsHookExW(WH_KEYBOARD_LL, keyboard_hook, instance, 0);
@@ -1027,15 +1238,30 @@ void input_hook_thread() {
             g_mouseHooked = false;
             continue;
         }
+        if (msg.hwnd == nullptr && msg.message == kMsgRawCaptureOn) {
+            sync_raw_input_capture(true);
+            continue;
+        }
+        if (msg.hwnd == nullptr && msg.message == kMsgRawCaptureOff) {
+            sync_raw_input_capture(false);
+            continue;
+        }
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
+    sync_raw_input_capture(false);
+    if (g_rawSinkWnd) { DestroyWindow(g_rawSinkWnd); g_rawSinkWnd = nullptr; }
     if (mouse) UnhookWindowsHookEx(mouse);
     if (keyboard) UnhookWindowsHookEx(keyboard);
 }
 
 void set_mouse_hook(bool on) {
     if (const DWORD id = g_hookThreadId.load()) PostThreadMessageW(id, on ? kMsgMouseHookOn : kMsgMouseHookOff, 0, 0);
+}
+
+void set_raw_input_capture(bool on) {
+    g_rawCaptureRequested = on;
+    if (const DWORD id = g_hookThreadId.load()) PostThreadMessageW(id, on ? kMsgRawCaptureOn : kMsgRawCaptureOff, 0, 0);
 }
 
 LRESULT CALLBACK game_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
@@ -1051,12 +1277,16 @@ LRESULT CALLBACK game_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         }
         return 0;
     }
-    if (g_captureInput.load()) {
+    if (block_game_input()) {
         if (msg == WM_SETCURSOR) { SetCursor(LoadCursorW(nullptr, MAKEINTRESOURCEW(32512))); return TRUE; }
-        if (msg == WM_INPUT) return DefWindowProcW(hwnd, msg, wParam, lParam); // camera stays still
-        if ((msg >= WM_LBUTTONDOWN && msg <= WM_MBUTTONDBLCLK) || msg == WM_XBUTTONDOWN || msg == WM_XBUTTONUP ||
-            msg == WM_MOUSEWHEEL || msg == WM_MOUSEHWHEEL)
-            return 0; // buttons and wheel stay on the map
+        if (msg == WM_INPUT && is_mouse_or_kbd_raw_input(lParam)) {
+            DefWindowProcW(hwnd, msg, wParam, lParam);
+            return 0;
+        }
+        if ((msg >= WM_MOUSEMOVE && msg <= WM_MOUSEHWHEEL) || msg == WM_XBUTTONDOWN || msg == WM_XBUTTONUP ||
+            msg == WM_XBUTTONDBLCLK || msg == WM_NCLBUTTONDOWN || msg == WM_NCLBUTTONUP || msg == WM_NCRBUTTONDOWN ||
+            msg == WM_NCRBUTTONUP)
+            return 0; // mouse stays on the map
     }
     return CallWindowProcW(g_origProc, hwnd, msg, wParam, lParam);
 }
@@ -1119,7 +1349,7 @@ void update_screen_and_mouse() {
 
 constexpr float kMapHalf = 16384.0f;
 float min_ppu() { return g_H / 36000.0f; }
-constexpr float kMaxPpu = 2.0f;
+float max_ppu() { return 16.0f * g_u; }
 
 float to_sx(float gx) { return g_W * 0.5f + (gx - g_cx) * g_ppu; }
 float to_sy(float gy) { return g_H * 0.5f - (gy - g_cy) * g_ppu; }
@@ -1127,7 +1357,7 @@ float to_gx(float sx) { return g_cx + (sx - g_W * 0.5f) / g_ppu; }
 float to_gy(float sy) { return g_cy - (sy - g_H * 0.5f) / g_ppu; }
 
 void clamp_view() {
-    g_ppu = std::clamp(g_ppu, min_ppu(), kMaxPpu);
+    g_ppu = std::clamp(g_ppu, min_ppu(), max_ppu());
     g_cx = std::clamp(g_cx, -kMapHalf, kMapHalf);
     g_cy = std::clamp(g_cy, -kMapHalf, kMapHalf);
 }
@@ -1908,13 +2138,23 @@ constexpr std::uint32_t joaat_c(const char* s) {
     return h;
 }
 constexpr std::uint32_t kBlockedControls[] = {
-    joaat_c("INPUT_ATTACK"), joaat_c("INPUT_ATTACK2"), joaat_c("INPUT_AIM"), joaat_c("INPUT_MELEE_ATTACK"),
-    joaat_c("INPUT_MELEE_ATTACK_LIGHT"), joaat_c("INPUT_MELEE_ATTACK_HEAVY"), joaat_c("INPUT_MELEE_ATTACK_ALTERNATE"),
-    joaat_c("INPUT_MELEE_ATTACK1"), joaat_c("INPUT_MELEE_ATTACK2"), joaat_c("INPUT_MELEE_BLOCK"),
-    joaat_c("INPUT_VEH_ATTACK"), joaat_c("INPUT_VEH_ATTACK2"), joaat_c("INPUT_VEH_AIM"), joaat_c("INPUT_VEH_PASSENGER_ATTACK"),
-    joaat_c("INPUT_VEH_PASSENGER_AIM"), joaat_c("INPUT_VEH_FLY_ATTACK"), joaat_c("INPUT_VEH_FLY_ATTACK2"),
-    joaat_c("INPUT_LOOK_LR"), joaat_c("INPUT_LOOK_UD"), joaat_c("INPUT_WEAPON_WHEEL_NEXT"), joaat_c("INPUT_WEAPON_WHEEL_PREV"),
-    joaat_c("INPUT_SELECT_NEXT_WEAPON"), joaat_c("INPUT_SELECT_PREV_WEAPON"), joaat_c("INPUT_COVER"), joaat_c("INPUT_RELOAD"),
+    joaat_c("INPUT_ATTACK"), joaat_c("INPUT_ATTACK2"), joaat_c("INPUT_AIM"), joaat_c("INPUT_ACCURATE_AIM"),
+    joaat_c("INPUT_MELEE_ATTACK"), joaat_c("INPUT_MELEE_ATTACK_LIGHT"), joaat_c("INPUT_MELEE_ATTACK_HEAVY"),
+    joaat_c("INPUT_MELEE_ATTACK_ALTERNATE"), joaat_c("INPUT_MELEE_ATTACK1"), joaat_c("INPUT_MELEE_ATTACK2"),
+    joaat_c("INPUT_MELEE_BLOCK"), joaat_c("INPUT_MELEE_GRAPPLE"), joaat_c("INPUT_MELEE_GRAPPLE_AUTO_GRAB"),
+    joaat_c("INPUT_VEH_ATTACK"), joaat_c("INPUT_VEH_ATTACK2"), joaat_c("INPUT_VEH_CAR_ATTACK"),
+    joaat_c("INPUT_VEH_PLANE_ATTACK"), joaat_c("INPUT_VEH_FIRE_WEAPON"), joaat_c("INPUT_VEHICLE_MELEE"),
+    joaat_c("INPUT_VEH_AIM"), joaat_c("INPUT_VEH_PASSENGER_ATTACK"), joaat_c("INPUT_VEH_PASSENGER_AIM"),
+    joaat_c("INPUT_VEH_FLY_ATTACK"), joaat_c("INPUT_VEH_FLY_ATTACK2"),
+    joaat_c("INPUT_LOOK_LR"), joaat_c("INPUT_LOOK_UD"), joaat_c("INPUT_LOOK_UP_ONLY"), joaat_c("INPUT_LOOK_DOWN_ONLY"),
+    joaat_c("INPUT_LOOK_LEFT_ONLY"), joaat_c("INPUT_LOOK_RIGHT_ONLY"), joaat_c("INPUT_VEH_DRIVE_LOOK"),
+    joaat_c("INPUT_VEH_DRIVE_LOOK2"), joaat_c("INPUT_VEH_GUN_LR"), joaat_c("INPUT_VEH_GUN_UD"),
+    joaat_c("INPUT_WEAPON_WHEEL_NEXT"), joaat_c("INPUT_WEAPON_WHEEL_PREV"),
+    joaat_c("INPUT_SELECT_NEXT_WEAPON"), joaat_c("INPUT_SELECT_PREV_WEAPON"),
+    joaat_c("INPUT_NEXT_WEAPON"), joaat_c("INPUT_PREV_WEAPON"), joaat_c("INPUT_SELECT_WEAPON"),
+    joaat_c("INPUT_FRONTEND_LT"), joaat_c("INPUT_FRONTEND_RT"), joaat_c("INPUT_FRONTEND_ACCEPT"),
+    joaat_c("INPUT_FRONTEND_CANCEL"), joaat_c("INPUT_CURSOR_ACCEPT"), joaat_c("INPUT_CURSOR_CANCEL"),
+    joaat_c("INPUT_COVER"), joaat_c("INPUT_RELOAD"),
 };
 static_assert(joaat_c("INPUT_MOVE_LR") == 0x4D8FB4C1u, "same hash the game's scripts pass");
 
@@ -1958,9 +2198,13 @@ void restore_player_controls() {
 }
 
 Clock::time_point g_nextDrawLog{};
+Clock::time_point g_nextRawSync{};
 
 void open_map() {
+    g_blockUntilMs = 0;
+    g_captureInput = true;
     set_mouse_hook(true);
+    set_raw_input_capture(true);
     g_mapOpen = true;
     g_swallowL = g_swallowR = false;
     g_restoreControlFrames = 0;
@@ -1977,9 +2221,9 @@ void open_map() {
     if (game_client_rect(rect)) SetCursorPos((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2);
     g_openedAt = Clock::now();
     g_nextDrawLog = Clock::now();
+    g_nextRawSync = g_openedAt + std::chrono::milliseconds(250);
     g_logHeading = true;
     g_drawOwnCursor = false;
-    g_captureInput = true;
     if (g_gameWnd) PostMessageW(g_gameWnd, kMsgCursor, 1, 0);
 }
 
@@ -1987,7 +2231,9 @@ void close_map() {
     if (g_mapOpen) log_line("Tekila Map: mapa fechado");
     g_mapOpen = false;
     g_captureInput = false;
-    g_closedAtMs = GetTickCount64();
+    const unsigned long long nowMs = GetTickCount64();
+    g_closedAtMs = nowMs;
+    g_blockUntilMs = nowMs + 250;
     g_restoreControlFrames = 90;
     g_clickChecks = 3;
     g_leftHeld = g_dragging = false;
@@ -2066,7 +2312,7 @@ void handle_click(float x, float y) {
     if (L.tools[3].contains(x, y)) { export_progress(); return; }
     if (L.tools[4].contains(x, y)) { import_progress(); return; }
     if (g_hovered) {
-        if (g_hoveredCount > 1) { center_on(g_hovered->x, g_hovered->y); zoom_at(g_W * 0.5f, g_H * 0.5f, 2.0f); }
+        if (g_hoveredCount > 1 && g_ppu < max_ppu() * 0.9f) { center_on(g_hovered->x, g_hovered->y); zoom_at(g_W * 0.5f, g_H * 0.5f, 2.0f); }
         else select_point(g_hovered);
     }
 }
@@ -2217,7 +2463,13 @@ void ScriptMain(void*) {
             }
         }
         if (!g_mapOpen) {
-            restore_player_controls();
+            if (block_game_input()) {
+                keep_player_from_attacking();
+                input_block(SHVI_INPUT_BLOCK_KEYBOARD | SHVI_INPUT_BLOCK_PAD_NAV);
+            } else {
+                if (g_rawCaptureRequested.load()) set_raw_input_capture(false);
+                restore_player_controls();
+            }
             if (g_mouseHooked.load() && GetTickCount64() - g_closedAtMs.load() > 2000) {
                 set_mouse_hook(false);
                 g_mouseHooked = false;
@@ -2228,6 +2480,10 @@ void ScriptMain(void*) {
         learn_heading_convention();
 
         if (g_mapOpen) {
+            if (Clock::now() >= g_nextRawSync) {
+                g_nextRawSync = Clock::now() + std::chrono::milliseconds(250);
+                set_raw_input_capture(true);
+            }
             vi::DisableMenuControls();
             keep_player_from_attacking();
             input_block(SHVI_INPUT_BLOCK_KEYBOARD | SHVI_INPUT_BLOCK_PAD_NAV);
