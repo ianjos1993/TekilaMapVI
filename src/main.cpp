@@ -433,8 +433,24 @@ const char* blip_sprite_for(const Point* p) {
     return nullptr;
 }
 
+// PandaMart uses the direct player query to update the phone. Use the
+// indexed SDK calls even when the phone has not finished starting yet.
+shvi_entity_ref current_player() {
+    static const bool available = shvi::native_exists("GET_PLAYER_INDEX") &&
+                                  shvi::native_exists("GET_PLAYER_PED");
+    if (!available) {
+        static bool warned = false;
+        if (!warned) log_line("Tekila Map: consulta por indice indisponivel; mapa sem jogador");
+        warned = true;
+        return {};
+    }
+    const auto index = nat::GET_PLAYER_INDEX();
+    if (index < 0) return {};
+    return nat::GET_PLAYER_PED(index);
+}
+
 bool player_loaded() {
-    const auto ped = nat::PLAYER_PED_ID();
+    const auto ped = current_player();
     return (ped.lo != 0 || ped.hi != 0) && nat::DOES_ENTITY_EXIST(ped);
 }
 
@@ -460,7 +476,11 @@ enum class ZSource { Data, Ground, Provisional };
 constexpr float kProbeRadius = 250.0f;
 std::unordered_map<const Point*, float> g_groundZ;
 
-shvi::nativedb::Vec3 player_pos() { return nat::GET_ENTITY_COORDS(nat::PLAYER_PED_ID(), false); }
+shvi::nativedb::Vec3 player_pos() {
+    const auto ped = current_player();
+    if (!ped.lo && !ped.hi) return {};
+    return nat::GET_ENTITY_COORDS(ped, false);
+}
 
 bool probe_ground(float x, float y, float& z) {
     static int available = -1;
@@ -507,7 +527,7 @@ void rebuild_map_target() {
         }
     }
     if (g_blipsReady && !g_mapCandidates.empty()) {
-        const auto player = nat::GET_ENTITY_COORDS(nat::PLAYER_PED_ID(), false);
+        const auto player = player_pos();
         g_lastMapCenterX = player.x;
         g_lastMapCenterY = player.y;
         std::sort(g_mapCandidates.begin(), g_mapCandidates.end(), [&](const Point* a, const Point* b) {
@@ -851,7 +871,7 @@ void finish_pass() {
         if (!first) shvi::notify("Tekila Map: progresso do save carregado atualizado", 3000);
     } else if (!flippedOn.empty()) {
         // A pickup in play: learn the link when the key has none yet.
-        const auto pos = nat::GET_ENTITY_COORDS(nat::PLAYER_PED_ID(), false);
+        const auto pos = player_pos();
         for (std::size_t k : flippedOn) {
             if (!key_is_linked(k)) learn_key(k, pos.x, pos.y);
             for (std::size_t i = 0; i < kPointCount; ++i)
@@ -1705,7 +1725,8 @@ void learn_heading_convention() {
     }
     if (g_headingLearned || !g_blipsReady || Clock::now() < g_nextHeadingSample) return;
     g_nextHeadingSample = Clock::now() + std::chrono::milliseconds(300);
-    const auto ped = nat::PLAYER_PED_ID();
+    const auto ped = current_player();
+    if (!ped.lo && !ped.hi) return;
     const auto p = nat::GET_ENTITY_COORDS(ped, false);
     const float dx = p.x - g_sampleX, dy = p.y - g_sampleY;
     g_sampleX = p.x; g_sampleY = p.y;
@@ -1743,7 +1764,8 @@ void load_player_arrow() {
 // The player: an arrow turned the way the character faces (36 pre-rotated images, 10 degrees apart).
 void draw_player() {
     if (!g_blipsReady) return;
-    const auto ped = nat::PLAYER_PED_ID();
+    const auto ped = current_player();
+    if (!ped.lo && !ped.hi) return;
     const auto p = nat::GET_ENTITY_COORDS(ped, false);
     const float sx = to_sx(p.x), sy = to_sy(p.y), s = 7 * g_u;
     // The game gives the facing in RADIANS. Which way it turns and where zero is are learned from
@@ -2212,7 +2234,7 @@ void open_map() {
     g_query.clear();
     g_results.clear();
     if (g_blipsReady) {
-        const auto p = nat::GET_ENTITY_COORDS(nat::PLAYER_PED_ID(), false);
+        const auto p = player_pos();
         center_on(p.x, p.y);
     }
     subclass_game_window();
@@ -2305,7 +2327,7 @@ void handle_click(float x, float y) {
     }
     if (L.tools[0].contains(x, y)) { g_nightTheme = !g_nightTheme; save_progress(); return; }
     if (L.tools[1].contains(x, y)) {
-        if (g_blipsReady) { const auto p = nat::GET_ENTITY_COORDS(nat::PLAYER_PED_ID(), false); center_on(p.x, p.y); }
+        if (g_blipsReady) { const auto p = player_pos(); center_on(p.x, p.y); }
         return;
     }
     if (L.tools[2].contains(x, y)) { clear_marks(); return; }
@@ -2451,13 +2473,13 @@ void ScriptMain(void*) {
 
         if (!g_blipsReady && Clock::now() - startedAt > std::chrono::seconds(10) && player_loaded()) {
             g_blipsReady = true;
-            log_line("Tekila Map: jogador carregado");
+            log_line("Tekila Map: jogador carregado por indice (PandaMart)");
             rebuild_map_target();
         }
         if (g_blipsReady && !g_mapOpen && Clock::now() - g_lastNearbyRefresh > std::chrono::seconds(4)) {
             g_lastNearbyRefresh = Clock::now();
             if (g_mapCandidates.size() > g_mapTarget.size()) {
-                const auto p = nat::GET_ENTITY_COORDS(nat::PLAYER_PED_ID(), false);
+                const auto p = player_pos();
                 const float dx = p.x - g_lastMapCenterX, dy = p.y - g_lastMapCenterY;
                 if (dx * dx + dy * dy > 150.0f * 150.0f) rebuild_map_target();
             }
