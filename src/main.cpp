@@ -1250,6 +1250,11 @@ void input_hook_thread() {
     if (!keyboard) log_line("Tekila Map: falha ao instalar captura de teclado");
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
         if (msg.hwnd == nullptr && msg.message == kMsgMouseHookOn) {
+            // Windows drops a low-level hook without notice (a timeout, another tool's hook): the
+            // keyboard hook is made again at each opening, so the map key and Esc keep closing the map.
+            if (keyboard) UnhookWindowsHookEx(keyboard);
+            keyboard = SetWindowsHookExW(WH_KEYBOARD_LL, keyboard_hook, instance, 0);
+            if (!keyboard) log_line("Tekila Map: falha ao instalar captura de teclado");
             if (!mouse) mouse = SetWindowsHookExW(WH_MOUSE_LL, mouse_hook, instance, 0);
             if (!mouse) log_line("Tekila Map: falha ao instalar captura de mouse");
             g_mouseHooked = mouse != nullptr;
@@ -1327,8 +1332,16 @@ void subclass_game_window() {
 }
 
 // Fallback when the keyboard hook is missing: the key as the game window sees it.
+// While the hook works it takes these keys first, so ScriptHook never passes them here.
+std::atomic<bool> g_loggedKeyFallback{false};
 void on_key(std::uint32_t key, int isDown, void*) {
-    if (key != g_toggleKey.load() || g_captureInput.load()) return;
+    if (g_captureInput.load() && key == VK_ESCAPE) {
+        if (isDown) push_event({InputKind::Key, key, 0});
+        return;
+    }
+    if (key != g_toggleKey.load()) return;
+    if (g_captureInput.load() && isDown && !g_loggedKeyFallback.exchange(true))
+        log_line("Tekila Map: tecla recebida pelo ScriptHook (captura de teclado inativa)");
     if (!isDown) { g_toggleHeld = false; return; }
     if (g_toggleHeld.exchange(true)) return; // auto-repeat while held
     push_event({InputKind::Key, key, 0});

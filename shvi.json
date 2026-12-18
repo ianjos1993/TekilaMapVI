@@ -1,7 +1,7 @@
 {
   "name": "Tekila Map",
   "id": "tekila-map",
-  "version": "0.5.7",
+  "version": "0.5.8",
   "language": "cpp",
   "template": "blank",
   "targets": ["pc"],

@@ -8,7 +8,7 @@ set "LOG=%~dp0release-log.txt"
 if not defined SHVI_SDK set "SHVI_SDK=%~dp0..\scripthook-vi-sdk"
 set "CMAKE=C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
 set "TAR=%SystemRoot%\System32\tar.exe"
-set "VERSION=0.5.7"
+set "VERSION=0.5.8"
 set "STAGE=%~dp0dist\stage"
 
 echo === Tekila Map release %VERSION% - %date% %time% === > "%LOG%"
