@@ -1,4 +1,4 @@
-"""Build the local HD photo pack (1280x720) from two sources:
+"""Build the HD photo pack (1280x720) from two sources:
 
 1. GTAVIMap's screenshots (2560x1440); then Open GTA 6 Map's own screenshots that are 1280 px wide or more
    (the local packs keep them at 640 px at most). A marker's screenshot goes to the Tekila point it is tied to:
@@ -10,8 +10,8 @@
    metres. Those photos show buildings and businesses, so they are used only where the point is the place
    itself. They are cropped to 16:9 around the centre and resized (a change, as CC BY asks to state).
 
-The pictures are in-game footage owned by Rockstar Games: the pack is local only, ignored by git,
-and never part of the public installer (see DATA-SOURCES.md).
+The pictures are in-game footage owned by Rockstar Games. The pack is ignored by git; make-release.bat puts it,
+with the 320x180 packs, into the release (see DATA-SOURCES.md).
 
 Writes assets/TekilaMap-fotos-hd.zip: shots/<point id>.jpg, shots/hd.txt ("<point id> <source>" per line,
 so the plugin knows which pictures are full size and credits them) and shots/CREDITS-fotos.txt.
@@ -191,13 +191,14 @@ def to_hd(im):
 
 
 CREDITS = (
-    'Fotos em alta resolucao dos locais (pack local, nao distribuido):\n'
+    'Fotos dos locais (as demais, 320x180, sao do Open GTA 6 Map):\n'
     '- GTAVIMap (jeanropke), https://jeanropke.github.io/GTAVIMap/ - reduzidas para 1280x720.\n'
     '- Open GTA 6 Map (fbritoferreira), https://gta6.fbritoferreira.com - CC BY 4.0 - '
     'cortadas em 16:9 e redimensionadas para 1280x720.\n'
     '- GTADB.ORG and contributors, https://map.gtadb.org - CC BY 4.0, '
     'https://creativecommons.org/licenses/by/4.0/ - cortadas em 16:9 e redimensionadas para 1280x720.\n'
-    'Imagens do jogo: Rockstar Games. Nao afiliado a Rockstar Games ou Take-Two.\n')
+    'As licencas acima cobrem o trabalho de cada projeto, nao o jogo: as imagens do jogo sao (c) Rockstar Games.\n'
+    'Projeto de fa, nao afiliado a Rockstar Games ou Take-Two.\n')
 
 
 def main():

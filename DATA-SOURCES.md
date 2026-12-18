@@ -16,7 +16,7 @@ Region and neighbourhood labels are placed at the median position of the landmar
   [GTAVIMap](https://jeanropke.github.io/GTAVIMap/) by jeanropke, keeping only the 432 markers whose own data
   (marker key or screenshot name) contains one of those key hashes. GTAVIMap's terms: "You may reuse the data
   collected by GTAVIMap, subject to the rights of the game's owners." Only data is used, no GTAVIMap code or icons;
-  its pictures go only into the local HD photo pack (see Location photos).
+  its pictures go only into the HD photo pack (see Location photos).
 - `tools/build_sync.py` ties each verified marker to the nearest Open GTA 6 Map point of the same category within
   40 m (one point per key) or adds the GTAVIMap position as a new point. No key is matched by number or order.
 - In game the plugin only *reads* `_COLLECTABLE_GET_NUM_FOUND(key)` (ScriptHook VI native table). It never opens,
@@ -50,17 +50,19 @@ Region and neighbourhood labels are placed at the median position of the landmar
   data; it marks flamingos as unproven) and gta6-hash-database. None ties the cocaine flamingos, the other hoops,
   street art, watches, magazines or book swaps to a position, so those stay manual or are learned in play.
 
-## Location photos (local only)
+## Location photos
 
 Pictures of the spots come from the screenshots of Open GTA 6 Map. They are in-game footage owned by Rockstar
-Games and are not covered by CC BY 4.0, so they are not in the public installer or in this repository:
-`assets/TekilaMap-fotos-*.zip` is a local pack, ignored by git, that `build-and-install.bat` extracts when present.
+Games, which no project's licence covers (Open GTA 6 Map's LICENSE says so). They are kept out of this repository:
+`assets/TekilaMap-fotos-*.zip` are packs ignored by git. Since 0.5.6 `make-release.bat` puts them in the installer
+and the manual zip, and `build-and-install.bat` extracts them when present.
 
-Those pictures are 320x180. `tools/build_shots_hd.py` makes `assets/TekilaMap-fotos-hd.zip` (local only, same rules)
+Those pictures are 320x180. `tools/build_shots_hd.py` makes `assets/TekilaMap-fotos-hd.zip`
 from GTAVIMap's own screenshots (2560x1440, kept at 1280x720): a point added from GTAVIMap takes its marker's
 picture, any other point the picture of the nearest GTAVIMap marker of the same kind within 30 m. It replaces about
 900 of the pictures above (cards, WAiNK scans, flamingos, magazines, Ahol street art, book swaps, murals). This is the
-only use of GTAVIMap pictures; they are in-game footage like the others and are never in the public installer.
+only use of GTAVIMap pictures; they are in-game footage like the others. Open GTA 6 Map's own screenshots that are
+1280 px wide or more (82) are taken again at full size, since the packs above keep them at 640 px at most.
 
 The same script adds in-game landmark photos from [GTADB.ORG](https://map.gtadb.org) (`rolux/gtadb.org`,
 `map/photos/6/*,ig.jpg`, CC BY 4.0, "GTADB.ORG and contributors") to the points of place categories (shops, food,

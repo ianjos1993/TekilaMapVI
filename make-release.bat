@@ -8,7 +8,7 @@ set "LOG=%~dp0release-log.txt"
 if not defined SHVI_SDK set "SHVI_SDK=%~dp0..\scripthook-vi-sdk"
 set "CMAKE=C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
 set "TAR=%SystemRoot%\System32\tar.exe"
-set "VERSION=0.5.5"
+set "VERSION=0.5.6"
 set "STAGE=%~dp0dist\stage"
 
 echo === Tekila Map release %VERSION% - %date% %time% === > "%LOG%"
@@ -29,6 +29,15 @@ copy /y "build\shvi\plugins\tekila_map.asi" "%STAGE%\tekila_map.asi" >> "%LOG%" 
 if errorlevel 1 goto :fail
 "%TAR%" -xf "assets\TekilaMap-assets.zip" -C "%STAGE%\TekilaMap" >> "%LOG%" 2>&1
 if errorlevel 1 goto :fail
+rem Location photos: the 320x180 packs first, then the HD pack over them (tools/build_shots_hd.py).
+if not exist "assets\TekilaMap-fotos-hd.zip" (
+  echo Falta assets\TekilaMap-fotos-hd.zip: rode python tools/build_shots_hd.py >> "%LOG%"
+  goto :fail
+)
+for %%F in (1 2 3 4 hd) do (
+  "%TAR%" -xf "assets\TekilaMap-fotos-%%F.zip" -C "%STAGE%\TekilaMap" >> "%LOG%" 2>&1
+  if errorlevel 1 goto :fail
+)
 pushd "%STAGE%"
 "%TAR%" -a -c -f "%~dp0installer\payload.zip" tekila_map.asi TekilaMap >> "%LOG%" 2>&1
 set "ERR=%errorlevel%"

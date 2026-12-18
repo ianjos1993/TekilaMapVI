@@ -195,6 +195,20 @@ bool write_payload(const fs::path& zip) {
     return static_cast<bool>(out);
 }
 
+// The uninstaller is a copy of this .exe: without the payload, which (with the location photos) would
+// otherwise take the same space again.
+void strip_payload(const fs::path& exe) {
+    WORD lang = 0;
+    EnumResourceLanguagesW(
+        nullptr, RT_RCDATA, MAKEINTRESOURCEW(kPayloadId),
+        [](HMODULE, LPCWSTR, LPCWSTR, WORD l, LONG_PTR p) -> BOOL { *reinterpret_cast<WORD*>(p) = l; return FALSE; },
+        reinterpret_cast<LONG_PTR>(&lang));
+    HANDLE h = BeginUpdateResourceW(exe.c_str(), FALSE);
+    if (!h) return;
+    const BOOL ok = UpdateResourceW(h, RT_RCDATA, MAKEINTRESOURCEW(kPayloadId), lang, nullptr, 0);
+    EndUpdateResourceW(h, !ok);
+}
+
 // Windows 10+ ships tar.exe, which reads zip files; PowerShell is the fallback.
 bool extract(const fs::path& zip, const fs::path& dest) {
     wchar_t sys[MAX_PATH]{};
@@ -222,6 +236,8 @@ const wchar_t* kCredits =
     L"Nomes de regiões e bairros: gtadb.org and all contributors, CC BY 4.0.\n"
     L"Ícones de categoria: Lucide (ISC).\n"
     L"Chaves dos coletáveis: NotHGM/gta6-hash-database (MIT). Posições verificadas: GTAVIMap por jeanropke.\n"
+    L"Fotos dos locais: Open GTA 6 Map, GTAVIMap (jeanropke) e GTADB.ORG and contributors (CC BY 4.0); "
+    L"imagens do jogo © Rockstar Games.\n"
     L"Projeto de fã, não afiliado à Rockstar Games ou Take-Two. Os textos das licenças ficam na pasta LICENSES do mod.";
 
 int install() {
@@ -296,6 +312,7 @@ int install() {
     const fs::path appDir = plugins / L"TekilaMap";
     const fs::path uninstaller = appDir / L"Desinstalar-TekilaMap.exe";
     fs::copy_file(self_path(), uninstaller, fs::copy_options::overwrite_existing, ec);
+    if (!ec) strip_payload(uninstaller);
     HKEY key = nullptr;
     if (RegCreateKeyExW(HKEY_CURRENT_USER, kUninstallKey, 0, nullptr, 0, KEY_WRITE, nullptr, &key, nullptr) == ERROR_SUCCESS) {
         reg_write(key, L"DisplayName", L"Tekila Map");
