@@ -76,12 +76,15 @@ for Tekila Map, and the Tekila GTA VI logo (the author's own, `assets/brand/teki
 
 ## Heights, missing positions and translation (0.4.0)
 
-- `data/gtavimap/markers.tsv`: a snapshot (2026-12-14) of all GTAVIMap markers with position and height (z),
-  from GTAVIMap's own data files, under the same reuse terms as above.
+- `data/gtavimap/markers.tsv`: a snapshot of all GTAVIMap markers with position and height (z), and
+  `data/gtavimap/texts-pt.tsv` their names and descriptions from GTAVIMap's Portuguese locale, both from
+  GTAVIMap's own data files (`tools/fetch_gtavimap.py`; refreshed 2026-12-18) under the same reuse terms as above.
 - `tools/enrich_catalog.py` gives a point the z of the nearest GTAVIMap marker of the same kind within 30 m
-  (about 4,600 points); the others get their height from the game's ground at run time. For the categories
-  whose progress the game reports, GTAVIMap markers with no Open GTA 6 Map point within 30 m are added as
-  points of their own, marked as such on their card.
+  (about 5,500 points); the others get their height from the game's ground at run time. GTAVIMap markers
+  with no point of the same kind within 30 m are added as points of their own (about 1,400 since 0.5.9: yellow
+  boxes, random events, under-the-bridge flights, SCOOP containers, unique weapons, safes and more), with
+  GTAVIMap's Portuguese name and description and marked as such on their card. Safes without a description
+  take the code text of their GTAVIMap marker. Vehicle spawns are not added.
 - Texts are translated to pt-BR by rules (`tools/i18n/i18n_rules.py`) and, for free text, by Mozilla's
   offline English-to-Portuguese Firefox Translations model (Bergamot, MPL-2.0; only its output is shipped).
   Proper names, hashes and ids are kept as they are.
@@ -98,7 +101,7 @@ Tekila Map's base map tiles, map pins and location records come from **Open GTA 
 
 Changes made for Tekila Map (`tools/build_catalog.py`): category names translated to Portuguese, map units
 converted to game coordinates (`x * 32 - 16384`, `16384 - y * 32`), tiles re-encoded as JPEG and downscaled
-(zoom 2 to 256 px, zoom 3 to 512 px), pins converted to PNG, and round badges drawn for categories without a pin.
+(zoom 2 to 256 px; zoom 3 kept at 1024 px since 0.5.9, `tools/build_tiles.py`), pins converted to PNG, and round badges drawn for categories without a pin.
 Pin selection follows the source map's own rule (a location's id type, then its category's pin).
 
 The in-game map shows the credit a credit line naming Open GTA 6 Map, gtadb.org, GTAVIMap and gta6-hash-database while it is open,

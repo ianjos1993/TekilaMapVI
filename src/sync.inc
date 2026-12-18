@@ -1033,7 +1033,6 @@
 {"gtavimap-6d99990a", "Dobrão de ouro #46", 23, "Dobrão", "", "Posição: GTAVIMap (jeanropke). Sincroniza com o progresso do jogo.", -1367.0f, -6296.6f, -31.6f, 1, 23},
 {"gtavimap-93d66597", "Dobrão de ouro #48", 23, "Dobrão", "", "Posição: GTAVIMap (jeanropke). Sincroniza com o progresso do jogo.", -1341.1f, -6299.1f, -37.4f, 1, 23},
 {"gtavimap-8b50560b", "Dobrão de ouro #59", 23, "Dobrão", "", "Posição: GTAVIMap (jeanropke). Sincroniza com o progresso do jogo.", -3616.0f, -8026.0f, -15.1f, 1, 23},
-{"gtavimap-e1d23d95", "Revista (tatuagem 8)", 4, "Revista", "", "Posição: GTAVIMap (jeanropke). Sincroniza com o progresso do jogo.", -6000.9f, 3320.7f, 47.9f, 1, 4},
 {"gtavimap-64ef2d07", "Carta: Manatees John Morgan Dusty Pink", 1, "Carta colecionável", "", "Posição: GTAVIMap (jeanropke). Sincroniza com o progresso do jogo.", 891.1f, 1289.0f, 3.1f, 1, 1},
 #endif
 #ifdef TEKILA_SYNC_LINKS
@@ -1726,7 +1725,7 @@
 {0xE02065D5u, "card-vice-city-manatees-007", 0},
 {0xE08F15A2u, "card-liberty-city-wrath-001", 1},
 {0xE1B971F4u, "card-vice-city-manatees-023", 0},
-{0xE1D23D95u, "gtavimap-e1d23d95", 0},
+{0xE1D23D95u, "gtavimap-tattoo_magazine_gellhorn", 0},
 {0xE1D7E82Fu, "card-legends-of-ratface-018", 0},
 {0xE1E95D20u, "card-americas-next-top-hooker-010", 5},
 {0xE1E95D20u, "card-americas-next-top-hooker-012", 5},

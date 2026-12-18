@@ -13,7 +13,7 @@ Usage:
 Writes:
   data/catalog-source.inc    kinds, pins and points as C++ initialisers (English; tools/enrich_catalog.py
                              makes src/catalog.inc from it)
-  assets/TekilaMap/tiles/... base map tiles as JPEG (zoom 2 at 256 px, zoom 3 at 512 px)
+  assets/TekilaMap/tiles/... base map tiles as JPEG (zoom 2 at 256 px, zoom 3 at 1024 px, its own size)
   assets/TekilaMap/pins/...  pins as PNG (own badge PNGs for kinds without a pin)
   assets/TekilaMap/CREDITS.txt
 
@@ -223,7 +223,7 @@ def main() -> None:
 
     # Base map tiles: Leaflet CRS.Simple, 4 * 2^z slots across, files <z>,<y>,<x>.webp.
     for theme in ("night", "day"):
-        for z, px in ((2, 256), (3, 512)):
+        for z, px in ((2, 256), (3, 1024)):
             folder = assets / "tiles" / theme / str(z)
             folder.mkdir(parents=True, exist_ok=True)
             for f in sorted((public / "tiles" / theme / str(z)).glob("*.webp")):

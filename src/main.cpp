@@ -138,7 +138,6 @@ inline const ui::Color Surface{23, 27, 37, 252};
 inline const ui::Color SurfaceHover{33, 38, 52, 252};
 inline const ui::Color Border{44, 50, 66, 255};
 inline const ui::Color Accent{25, 211, 181, 255};
-inline const ui::Color AccentSoft{25, 211, 181, 40};
 inline const ui::Color OnAccent{4, 32, 27, 255};
 inline const ui::Color Text{238, 240, 246, 255};
 inline const ui::Color TextDim{163, 169, 187, 255};
@@ -1526,7 +1525,8 @@ bool button(const R& r, const std::string& label, bool active, float scale = 0.2
     const bool hover = hovered(r);
     ui::Color fill = hover ? theme::SurfaceHover : theme::Surface, border = theme::Border, fg = theme::Text;
     int font = ui::font::Regular;
-    if (active && style == Btn::Toggle) { fill = theme::AccentSoft; border = theme::Accent; fg = theme::Accent; font = ui::font::Bold; }
+    // rframe paints the border colour under the fill, so the "on" fill must be opaque: accent blended over Surface.
+    if (active && style == Btn::Toggle) { fill = ui::Color{23, 56, 60, 252}; border = theme::Accent; fg = theme::Accent; font = ui::font::Bold; }
     else if (active || style == Btn::Primary) { fill = border = theme::Accent; fg = theme::OnAccent; font = ui::font::Bold; }
     rframe(r, fill, border, 9 * g_u);
     const float is = 16 * g_u, gap = 7 * g_u;
@@ -2268,7 +2268,7 @@ void draw_card() {
     button(g_cardBtn[0], byGame ? "Pelo jogo" : done ? "Coletado" : "Coletei", done, 0.2f, IcoCheck, done ? Btn::Toggle : Btn::Primary);
     button(g_cardBtn[1], pinned ? "Desmarcar" : "Marcar", pinned, 0.2f, IcoPin, Btn::Toggle);
     const bool gpsHere = g_gpsSet && std::fabs(g_gpsX - p.x) < 1.0f && std::fabs(g_gpsY - p.y) < 1.0f;
-    button(g_cardBtn[2], gpsHere ? "GPS ativo" : "GPS", gpsHere, 0.2f, IcoGps, Btn::Toggle);
+    button(g_cardBtn[2], gpsHere ? "Tirar GPS" : "GPS", gpsHere, 0.2f, IcoGps, Btn::Toggle);
     y += 44 * u + 16 * u;
 
     rect(R{x, y, w, std::max(1.0f, u)}, ui::Color{255, 255, 255, 14});
@@ -2646,7 +2646,12 @@ void handle_click(float x, float y) {
     if (g_selected) {
         if (g_cardBtn[0].contains(x, y)) { collect_click(g_selected); return; }
         if (g_cardBtn[1].contains(x, y)) { toggle_pin(g_selected); return; }
-        if (g_cardBtn[2].contains(x, y)) { set_gps(g_selected->x, g_selected->y, g_selected->name, g_selected); return; }
+        if (g_cardBtn[2].contains(x, y)) {
+            const bool here = g_gpsSet && std::fabs(g_gpsX - g_selected->x) < 1.0f && std::fabs(g_gpsY - g_selected->y) < 1.0f;
+            if (here) { g_gpsWanted = false; g_gpsDirty = true; g_gpsSet = false; shvi::notify("GPS removido", 2000); }
+            else set_gps(g_selected->x, g_selected->y, g_selected->name, g_selected);
+            return;
+        }
         if (g_cardBtn[3].contains(x, y)) { select_point(nullptr); return; }
         if (g_shotRect.w > 0 && g_shotRect.contains(x, y)) { g_shotZoom = true; return; }
         if (L.card.contains(x, y)) return;
