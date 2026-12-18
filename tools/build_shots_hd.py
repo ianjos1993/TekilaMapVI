@@ -190,6 +190,10 @@ def to_hd(im):
     return im if im.size == SIZE else im.resize(SIZE, Image.LANCZOS)
 
 
+# Tekila Launcher refuses mod downloads over 256 MB (MAX_MOD_BYTES): the whole release zip must stay below it.
+QUALITY = 70
+
+
 CREDITS = (
     'Fotos dos locais (as demais, 320x180, sao do Open GTA 6 Map):\n'
     '- GTAVIMap (jeanropke), https://jeanropke.github.io/GTAVIMap/ - reduzidas para 1280x720.\n'
@@ -221,7 +225,7 @@ def main():
     with zipfile.ZipFile(OUT, 'w', zipfile.ZIP_STORED) as z:
         for pid, f in sorted(files.items()):
             buf = io.BytesIO()
-            to_hd(Image.open(f).convert('RGB')).save(buf, 'JPEG', quality=85, optimize=True)
+            to_hd(Image.open(f).convert('RGB')).save(buf, 'JPEG', quality=QUALITY, optimize=True, progressive=True)
             z.writestr(f'shots/{pid}.jpg', buf.getvalue())
         z.writestr('shots/hd.txt', ''.join(f'{pid} {chosen[pid][0]}\n' for pid in sorted(files)))
         z.writestr('shots/CREDITS-fotos.txt', CREDITS)
