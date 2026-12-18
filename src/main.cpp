@@ -132,16 +132,19 @@ std::size_t point_index(const Point* p) { return static_cast<std::size_t>(p - kP
 // ============================================================================
 
 namespace theme {
-inline const ui::Color Panel{12, 13, 22, 238};
-inline const ui::Color Header{20, 20, 34, 250};
-inline const ui::Color Surface{30, 29, 46, 248};
-inline const ui::Color SurfaceHover{46, 43, 68, 250};
-inline const ui::Color Border{62, 58, 86, 255};
-inline const ui::Color Accent{0, 220, 190, 255};
-inline const ui::Color OnAccent{8, 24, 22, 255};
-inline const ui::Color Text{240, 241, 248, 255};
-inline const ui::Color TextDim{170, 175, 195, 255};
-inline const ui::Color TextMuted{112, 116, 138, 255};
+inline const ui::Color Panel{14, 17, 24, 242};
+inline const ui::Color Header{20, 24, 34, 250};
+inline const ui::Color Surface{23, 27, 37, 252};
+inline const ui::Color SurfaceHover{33, 38, 52, 252};
+inline const ui::Color Border{44, 50, 66, 255};
+inline const ui::Color Accent{25, 211, 181, 255};
+inline const ui::Color AccentSoft{25, 211, 181, 40};
+inline const ui::Color OnAccent{4, 32, 27, 255};
+inline const ui::Color Text{238, 240, 246, 255};
+inline const ui::Color TextDim{163, 169, 187, 255};
+inline const ui::Color TextMuted{124, 130, 148, 255};
+inline const ui::Color Shadow{0, 0, 0, 70};
+inline const ui::Color Overlay{5, 7, 12, 228};
 inline const ui::Color Ok{95, 222, 125, 255};
 inline const ui::Color OkBg{28, 64, 40, 255};
 inline const ui::Color Pin{255, 206, 92, 255};
@@ -1421,11 +1424,51 @@ void outline(const R& r, ui::Color c, float t) {
     rect(R{r.x + r.w - t, r.y, t, r.h}, c);
 }
 
-void frame(const R& r, ui::Color fill, ui::Color border) {
-    const float t = std::max(1.0f, g_u * 1.5f);
-    rect(r, border);
-    rect(R{r.x + t, r.y + t, r.w - 2 * t, r.h - 2 * t}, fill);
+// UI images (TekilaMap\ui\*.png): corner pieces that round rectangles, line icons, the logo.
+enum UiImage { CornerTL, CornerTR, CornerBL, CornerBR, IcoMoon, IcoSun, IcoTarget, IcoTrash, IcoExport, IcoImport,
+               IcoClose, IcoCheck, IcoPin, IcoGps, IcoSearch, IcoExpand, IcoChevDown, IcoChevRight, IcoPrev, IcoNext,
+               Logo, UiImageCount };
+constexpr const char* kUiFiles[UiImageCount] = {
+    "corner_tl", "corner_tr", "corner_bl", "corner_br", "icon_moon", "icon_sun", "icon_target", "icon_trash",
+    "icon_export", "icon_import", "icon_close", "icon_check", "icon_pin", "icon_gps", "icon_search", "icon_expand",
+    "icon_chev_down", "icon_chev_right", "icon_prev", "icon_next", "logo"};
+std::array<std::uint32_t, UiImageCount> g_uiTex{};
+
+std::uint32_t rgba(ui::Color c) {
+    return (static_cast<std::uint32_t>(c.r) << 24) | (static_cast<std::uint32_t>(c.g) << 16) |
+           (static_cast<std::uint32_t>(c.b) << 8) | c.a;
 }
+
+void image(std::uint32_t id, const R& r, std::uint32_t tint = 0xFFFFFFFFu);
+
+// A rectangle with round corners: three rectangles that do not overlap, plus four tinted quarter discs.
+// Without the corner images it is a plain rectangle.
+void rrect(const R& r, ui::Color c, float rad) {
+    rad = std::min({rad, r.w * 0.5f, r.h * 0.5f});
+    if (rad < 1.0f || !g_uiTex[CornerTL]) { rect(r, c); return; }
+    rect(R{r.x + rad, r.y, r.w - 2 * rad, r.h}, c);
+    rect(R{r.x, r.y + rad, rad, r.h - 2 * rad}, c);
+    rect(R{r.x + r.w - rad, r.y + rad, rad, r.h - 2 * rad}, c);
+    const std::uint32_t t = rgba(c);
+    image(g_uiTex[CornerTL], R{r.x, r.y, rad, rad}, t);
+    image(g_uiTex[CornerTR], R{r.x + r.w - rad, r.y, rad, rad}, t);
+    image(g_uiTex[CornerBL], R{r.x, r.y + r.h - rad, rad, rad}, t);
+    image(g_uiTex[CornerBR], R{r.x + r.w - rad, r.y + r.h - rad, rad, rad}, t);
+}
+
+void rframe(const R& r, ui::Color fill, ui::Color border, float rad) {
+    const float t = std::max(1.0f, g_u);
+    rrect(r, border, rad);
+    rrect(R{r.x + t, r.y + t, r.w - 2 * t, r.h - 2 * t}, fill, rad - t);
+}
+
+// A floating panel: a soft shadow under a bordered rounded box.
+void panel(const R& r, float rad = 16.0f * g_u) {
+    rrect(R{r.x - 2 * g_u, r.y + 4 * g_u, r.w + 4 * g_u, r.h + 6 * g_u}, theme::Shadow, rad + 2 * g_u);
+    rframe(r, theme::Panel, ui::Color{255, 255, 255, 18}, rad);
+}
+
+void icon(UiImage i, const R& r, ui::Color c) { image(g_uiTex[i], r, rgba(c)); }
 
 // Text scale is relative to the screen height; ~0.1 * scale * H pixels tall.
 float text_h(float scale) { return scale * 0.1f * g_H; }
@@ -1452,29 +1495,50 @@ std::string fit(const std::string& s, float widthPx, float scale, int font = ui:
     return ui::FitText(s, widthPx / g_W, scale, font, g_style);
 }
 
-void image(std::uint32_t id, const R& r, std::uint32_t tint = 0xFFFFFFFFu) {
+void image(std::uint32_t id, const R& r, std::uint32_t tint) {
     if (id) ++g_drawImages;
     if (id) shvi::draw_image(id, r.x / g_W, r.y / g_H, r.w / g_W, r.h / g_H, tint);
 }
 
+float text_w(const std::string& s, float scale, int font = ui::font::Regular) {
+    return ui::TextWidth(s, scale, font, g_style) * g_W;
+}
+
 bool hovered(const R& r) { return g_mx >= 0.0f && r.contains(g_mx, g_my); }
 
-bool button(const R& r, const std::string& label, bool active, float scale = 0.22f) {
+// Button styles: Primary (accent fill), Toggle (accent outline when on), Plain.
+enum class Btn { Plain, Primary, Toggle };
+
+bool button(const R& r, const std::string& label, bool active, float scale = 0.22f, int ico = -1, Btn style = Btn::Plain) {
     const bool hover = hovered(r);
-    frame(r, active ? theme::Accent : hover ? theme::SurfaceHover : theme::Surface, active ? theme::Accent : theme::Border);
-    text_mid(fit(label, r.w - 8 * g_u, scale, active ? ui::font::Bold : ui::font::Regular), r, scale,
-             active ? theme::OnAccent : theme::Text, active ? ui::font::Bold : ui::font::Regular, ui::Align::Center);
+    ui::Color fill = hover ? theme::SurfaceHover : theme::Surface, border = theme::Border, fg = theme::Text;
+    int font = ui::font::Regular;
+    if (active && style == Btn::Toggle) { fill = theme::AccentSoft; border = theme::Accent; fg = theme::Accent; font = ui::font::Bold; }
+    else if (active || style == Btn::Primary) { fill = border = theme::Accent; fg = theme::OnAccent; font = ui::font::Bold; }
+    rframe(r, fill, border, 9 * g_u);
+    const float is = 16 * g_u, gap = 7 * g_u;
+    const std::string s = fit(label, r.w - 12 * g_u - (ico >= 0 ? is + gap : 0.0f), scale, font);
+    if (ico < 0) {
+        text_mid(s, r, scale, fg, font, ui::Align::Center);
+    } else {
+        const float tw = s.empty() ? 0.0f : text_w(s, scale, font);
+        const float x0 = r.x + (r.w - is - (s.empty() ? 0.0f : gap + tw)) * 0.5f;
+        icon(static_cast<UiImage>(ico), R{x0, r.y + (r.h - is) * 0.5f, is, is}, fg);
+        if (!s.empty()) text_mid(s, R{x0 + is + gap, r.y, tw + 2 * g_u, r.h}, scale, fg, font);
+    }
     return hover;
 }
 
 void checkbox(float x, float y, int state, ui::Color color) {
-    const float s = 14 * g_u;
+    const float s = 16 * g_u;
     const R box{x, y, s, s};
-    frame(box, theme::Surface, state ? color : theme::Border);
-    const float p = 3 * g_u;
-    if (state == 2) rect(R{x + p, y + p, s - 2 * p, s - 2 * p}, color);
-    else if (state == 1) rect(R{x + p, y + s * 0.5f - g_u, s - 2 * p, 2 * g_u}, color);
+    if (!state) { rframe(box, theme::Surface, theme::Border, 4 * g_u); return; }
+    rrect(box, color, 4 * g_u);
+    if (state == 2 && g_uiTex[IcoCheck]) icon(IcoCheck, R{x + 2 * g_u, y + 2 * g_u, s - 4 * g_u, s - 4 * g_u}, theme::Panel);
+    else rect(R{x + 4 * g_u, y + s * 0.5f - g_u, s - 8 * g_u, 2 * g_u}, theme::Panel);
 }
+
+void pill(const R& r, ui::Color bg) { rrect(r, bg, r.h * 0.5f); }
 
 std::vector<std::string> wrap(const std::string& s, float widthPx, float scale, int font, std::size_t maxLines) {
     std::vector<std::string> words, lines;
@@ -1510,6 +1574,7 @@ std::filesystem::path plugin_folder() {
 }
 
 std::unordered_set<std::string> g_shotIds;
+std::unordered_map<std::string, std::string> g_shotHd; // point id -> source of its full-size picture
 std::unordered_map<std::string, std::uint32_t> g_shotTex;
 R g_shotRect{0, 0, 0, 0};
 
@@ -1535,7 +1600,23 @@ void scan_assets() {
     // Optional local pack: a picture of the spot per point (TekilaMap\shots\<point id>.jpg).
     for (const auto& entry : std::filesystem::directory_iterator(root / "shots", ec))
         if (entry.path().extension() == ".jpg") g_shotIds.insert(entry.path().stem().string());
-    log_line("Tekila Map: " + std::to_string(g_shotIds.size()) + " fotos de locais encontradas");
+    // Pictures at full size (1280x720), listed by the HD pack as "<point id> <source>"; the others are 320x180.
+    std::ifstream hd(root / "shots" / "hd.txt", std::ios::binary);
+    for (std::string row; std::getline(hd, row);) {
+        if (!row.empty() && row.back() == '\r') row.pop_back();
+        const auto sp = row.find(' ');
+        if (!row.empty()) g_shotHd[row.substr(0, sp)] = sp == std::string::npos ? "gtavimap" : row.substr(sp + 1);
+    }
+    log_line("Tekila Map: " + std::to_string(g_shotIds.size()) + " fotos de locais encontradas (" +
+             std::to_string(g_shotHd.size()) + " em alta resolucao)");
+}
+
+void load_ui() {
+    for (std::size_t i = 0; i < UiImageCount; ++i) {
+        std::uint32_t id = 0;
+        const std::string path = std::string("TekilaMap/ui/") + kUiFiles[i] + ".png";
+        if (shvi::texture_load(path.c_str(), &id) == SHVI_OK) g_uiTex[i] = id;
+    }
 }
 
 // Textures cannot be freed one by one, so a picture is loaded the first time its card opens and kept.
@@ -1575,39 +1656,49 @@ std::uint32_t tile_texture(int theme, int z, int y, int x, int& loadsLeft) {
 // ============================================================================
 
 struct Layout {
-    R side, header, close, search, actions[3], progress, list, footer;
+    R side, header, close, search, seg, actions[3], progress, list, footer;
     float rowH;
     std::size_t rows;
     R card;
-    R tools[5];
+    R toolbar, tools[5];
 };
 Layout L;
 
 void compute_layout() {
-    const float u = g_u, m = 16 * u;
-    L.side = {m, m, 400 * u, g_H - 2 * m};
-    L.header = {L.side.x, L.side.y, L.side.w, 52 * u};
-    L.close = {L.side.x + L.side.w - 58 * u, L.side.y + 12 * u, 46 * u, 28 * u};
-    const float x = L.side.x + 14 * u, w = L.side.w - 28 * u;
-    L.search = {x, L.header.y + L.header.h + 12 * u, w, 38 * u};
-    const float bw = (w - 12 * u) / 3.0f;
-    for (int i = 0; i < 3; ++i) L.actions[i] = {x + i * (bw + 6 * u), L.search.y + L.search.h + 10 * u, bw, 30 * u};
-    L.progress = {x, L.actions[0].y + L.actions[0].h + 10 * u, w, 58 * u};
-    L.footer = {x, L.side.y + L.side.h - 30 * u, w, 22 * u};
-    L.rowH = 30 * u;
-    const float listTop = L.progress.y + L.progress.h + 8 * u;
+    const float u = g_u, m = 20 * u;
+    L.side = {m, m, 380 * u, g_H - 2 * m};
+    L.header = {L.side.x, L.side.y, L.side.w, 84 * u};
+    L.close = {L.side.x + L.side.w - 16 * u - 58 * u, L.side.y + 27 * u, 58 * u, 30 * u};
+    const float x = L.side.x + 16 * u, w = L.side.w - 32 * u;
+    L.search = {x, L.header.y + L.header.h, w, 42 * u};
+    L.seg = {x, L.search.y + L.search.h + 12 * u, w, 40 * u};
+    const float bw = (L.seg.w - 12 * u) * 0.5f;
+    L.actions[0] = {L.seg.x + 4 * u, L.seg.y + 4 * u, bw, 32 * u};
+    L.actions[1] = {L.actions[0].x + bw + 4 * u, L.seg.y + 4 * u, bw, 32 * u};
+    L.actions[2] = {x, L.seg.y + L.seg.h + 8 * u, w, 30 * u}; // "Ocultar coletados" switch row
+    L.progress = {x, L.actions[2].y + L.actions[2].h + 8 * u, w, 112 * u};
+    L.footer = {x, L.side.y + L.side.h - 32 * u, w, 22 * u};
+    L.rowH = 38 * u;
+    const float listTop = L.progress.y + L.progress.h + 12 * u;
     L.rows = static_cast<std::size_t>(std::max(1.0f, (L.footer.y - 8 * u - listTop) / L.rowH));
-    L.list = {x, listTop, w, L.rowH * static_cast<float>(L.rows)};
-    L.card = {g_W - m - 420 * u, m, 420 * u, 0};
-    const float tw = 150 * u, th = 32 * u;
-    for (int i = 0; i < 5; ++i) L.tools[i] = {g_W - m - tw, g_H - m - 34 * u - (5 - i) * (th + 6 * u), tw, th};
+    L.list = {L.side.x + 8 * u, listTop, L.side.w - 16 * u, L.rowH * static_cast<float>(L.rows)};
+    L.card = {g_W - m - 400 * u, m, 400 * u, 0};
+    const float bs = 44 * u, gap = 4 * u, pad = 6 * u, sep = 9 * u;
+    L.toolbar.w = 2 * pad + 5 * bs + 4 * gap + sep;
+    L.toolbar.h = bs + 2 * pad;
+    L.toolbar.x = g_W - m - L.toolbar.w;
+    L.toolbar.y = g_H - m - L.toolbar.h;
+    float tx = L.toolbar.x + pad;
+    for (int i = 0; i < 5; ++i) {
+        L.tools[i] = {tx, L.toolbar.y + pad, bs, bs};
+        tx += bs + gap + (i == 2 ? sep : 0.0f);
+    }
 }
 
 bool over_ui(float px, float py) {
     if (L.side.contains(px, py)) return true;
     if (g_selected && L.card.contains(px, py)) return true;
-    for (const auto& t : L.tools) if (t.contains(px, py)) return true;
-    return false;
+    return L.toolbar.contains(px, py);
 }
 
 std::size_t list_size() { return g_query.empty() ? g_tree.size() : g_results.size(); }
@@ -1817,15 +1908,19 @@ void draw_points() {
         const R r{sx - pw * 0.5f, sy - ph, pw, ph};
         const std::uint32_t tint = is_collected(p) ? 0x9A9AA6B0u : 0xFFFFFFFFu;
         if (p == g_selected) {
-            const float s = 22 * g_u;
-            outline(R{sx - s, sy - ph * 0.5f - s, 2 * s, 2 * s}, theme::Accent, 3 * g_u);
+            const float s = 26 * g_u, cy = sy - ph * 0.5f;
+            rrect(R{sx - s, cy - s, 2 * s, 2 * s}, ui::Color{25, 211, 181, 60}, s);
+            rrect(R{sx - s + 5 * g_u, cy - s + 5 * g_u, 2 * s - 10 * g_u, 2 * s - 10 * g_u}, ui::Color{25, 211, 181, 70}, s - 5 * g_u);
         }
         if (g_pinTex[p->pin]) image(g_pinTex[p->pin], r, tint);
-        else rect(R{sx - 6 * g_u, sy - 12 * g_u, 12 * g_u, 12 * g_u}, kKinds[p->kind].color);
+        else rrect(R{sx - 7 * g_u, sy - 14 * g_u, 14 * g_u, 14 * g_u}, kKinds[p->kind].color, 7 * g_u);
         if (c.count > 1) {
-            const R badge{sx + pw * 0.25f, sy - ph - 6 * g_u, 22 * g_u, 16 * g_u};
-            rect(badge, theme::Black);
-            text_mid(c.count > 99 ? "99+" : std::to_string(c.count), badge, 0.17f, theme::White, ui::font::Bold, ui::Align::Center);
+            const std::string n = c.count > 99 ? "99+" : std::to_string(c.count);
+            const float bw = std::max(18 * g_u, text_w(n, 0.16f, ui::font::Bold) + 10 * g_u);
+            const R badge{sx + pw * 0.2f, sy - ph - 6 * g_u, bw, 18 * g_u};
+            pill(R{badge.x - g_u, badge.y - g_u, badge.w + 2 * g_u, badge.h + 2 * g_u}, theme::Panel);
+            pill(badge, theme::Accent);
+            text_mid(n, badge, 0.16f, theme::OnAccent, ui::font::Bold, ui::Align::Center);
         }
         if (g_mx >= 0 && !over_ui(g_mx, g_my)) {
             const float dx = g_mx - sx, dy = g_my - (sy - ph * 0.5f);
@@ -1844,15 +1939,14 @@ void draw_tooltip() {
         title = std::to_string(g_hoveredCount) + " pontos aqui";
         sub = "Clique para aproximar";
     }
-    const float w = 300 * g_u, h = 52 * g_u;
+    const float w = 310 * g_u, h = 58 * g_u;
     float x = g_mx + 18 * g_u, y = g_my + 12 * g_u;
     if (x + w > g_W) x = g_mx - w - 12 * g_u;
     if (y + h > g_H) y = g_my - h - 12 * g_u;
-    const R box{x, y, w, h};
-    rect(box, theme::Panel);
-    rect(R{x, y, 3 * g_u, h}, kKinds[p->kind].color);
-    text(fit(title, w - 20 * g_u, 0.24f, ui::font::Bold), x + 12 * g_u, y + 7 * g_u, 0.24f, theme::White, ui::font::Bold);
-    text(fit(sub, w - 20 * g_u, 0.19f), x + 12 * g_u, y + 30 * g_u, 0.19f, theme::TextDim);
+    panel(R{x, y, w, h}, 10 * g_u);
+    rrect(R{x + 14 * g_u, y + 15 * g_u, 8 * g_u, 8 * g_u}, kKinds[p->kind].color, 4 * g_u);
+    text(fit(title, w - 44 * g_u, 0.23f, ui::font::Bold), x + 30 * g_u, y + 8 * g_u, 0.23f, theme::Text, ui::font::Bold);
+    text(fit(sub, w - 44 * g_u, 0.18f), x + 30 * g_u, y + 32 * g_u, 0.18f, theme::TextDim);
 }
 
 // ============================================================================
@@ -1865,48 +1959,83 @@ float g_infoY = 0.0f;
 void draw_sidebar() {
     const float u = g_u;
     g_infoKind = -1;
-    rect(L.side, theme::Panel);
-    rect(L.header, theme::Header);
-    rect(R{L.header.x, L.header.y + L.header.h - 3 * u, L.header.w, 3 * u}, theme::Accent);
-    text("TEKILA MAP", L.header.x + 14 * u, L.header.y + 12 * u, 0.34f, theme::Accent, ui::font::Bold);
-    button(L.close, g_toggleName, false, 0.18f);
+    panel(L.side);
+
+    // Header: logo, name, the key that closes the map.
+    const float lx = L.side.x + 16 * u, ly = L.side.y + 14 * u;
+    float tx = lx;
+    if (g_uiTex[Logo]) { image(g_uiTex[Logo], R{lx, ly, 56 * u, 56 * u}); tx += 68 * u; }
+    text("TEKILA MAP", tx, ly + 4 * u, 0.29f, theme::Text, ui::font::Display);
+    text("GTA VI  ·  " + std::to_string(kSyncKeyCount) + " itens rastreados", tx, ly + 38 * u, 0.17f, theme::TextMuted);
+    button(L.close, g_toggleName, false, 0.17f);
 
     // Search
-    frame(L.search, theme::Surface, g_query.empty() ? theme::Border : theme::Accent);
+    rframe(L.search, theme::Surface, g_query.empty() ? ui::Color{255, 255, 255, 16} : theme::Accent, 10 * u);
+    icon(IcoSearch, R{L.search.x + 13 * u, L.search.y + (L.search.h - 16 * u) * 0.5f, 16 * u, 16 * u}, theme::TextMuted);
+    const R field{L.search.x + 38 * u, L.search.y, L.search.w - 48 * u, L.search.h};
     const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count();
     if (g_query.empty())
-        text_mid("Buscar (digite)...", L.search, 0.24f, theme::TextMuted, ui::font::Regular, ui::Align::Left, 10 * u);
+        text_mid("Buscar item, categoria ou bairro", field, 0.21f, theme::TextMuted);
     else
-        text_mid(fit(g_query, L.search.w - 30 * u, 0.25f) + ((ms / 500) % 2 ? "|" : ""), L.search, 0.25f, theme::Text,
-                 ui::font::Regular, ui::Align::Left, 10 * u);
+        text_mid(fit(g_query, field.w - 10 * u, 0.22f) + ((ms / 500) % 2 ? "|" : ""), field, 0.22f, theme::Text);
 
-    button(L.actions[0], "Mostrar tudo", false, 0.2f);
-    button(L.actions[1], "Ocultar tudo", false, 0.2f);
-    button(L.actions[2], "Ocultar coletados", g_hideCollected, 0.19f);
+    // Show all / hide all (segmented), then the "hide collected" switch.
+    rrect(L.seg, theme::Surface, 10 * u);
+    for (int i = 0; i < 2; ++i) {
+        const bool hover = hovered(L.actions[i]);
+        if (hover) rrect(L.actions[i], theme::SurfaceHover, 7 * u);
+        text_mid(i == 0 ? "Mostrar tudo" : "Ocultar tudo", L.actions[i], 0.2f, hover ? theme::Text : theme::TextDim,
+                 ui::font::Regular, ui::Align::Center);
+    }
+    const R& sw = L.actions[2];
+    text_mid("Ocultar coletados", sw, 0.2f, hovered(sw) ? theme::Text : theme::TextDim);
+    const R track{sw.x + sw.w - 40 * u, sw.y + (sw.h - 22 * u) * 0.5f, 40 * u, 22 * u};
+    pill(track, g_hideCollected ? theme::Accent : theme::Border);
+    const float knob = 16 * u;
+    rrect(R{g_hideCollected ? track.x + track.w - knob - 3 * u : track.x + 3 * u, track.y + 3 * u, knob, knob},
+          g_hideCollected ? theme::OnAccent : theme::TextDim, knob * 0.5f);
 
     // Overall: what the loaded save says, then what the map could place.
-    const float ratio = kSyncKeyCount ? static_cast<float>(g_gameFoundTotal) / static_cast<float>(kSyncKeyCount) : 0.0f;
-    std::string head, sub;
-    ui::Color headColor = theme::TextDim;
+    const R& pg = L.progress;
+    rframe(pg, ui::Color{18, 26, 29, 252}, ui::Color{25, 211, 181, 46}, 12 * u);
+    const float px = pg.x + 14 * u, pw = pg.w - 28 * u;
+    const bool live = g_syncState == SyncState::Live;
+    text("LIDO DO SAVE", px, pg.y + 10 * u, 0.16f, ui::Color{143, 217, 203, 255}, ui::font::Bold);
+    std::string state;
     switch (g_syncState) {
-    case SyncState::Waiting: head = "Jogo: aguardando o personagem carregar"; break;
-    case SyncState::Reading: head = "Jogo: lendo o progresso do save..."; break;
-    case SyncState::Unavailable: head = "Jogo: leitura indisponível (só marcação manual)"; break;
-    case SyncState::Live:
-        head = "Coletados no save: " + std::to_string(g_gameFoundTotal) + " de " + std::to_string(kSyncKeyCount);
-        headColor = theme::Ok;
-        break;
+    case SyncState::Waiting: state = "aguardando o personagem"; break;
+    case SyncState::Reading: state = "lendo..."; break;
+    case SyncState::Unavailable: state = "indisponível"; break;
+    case SyncState::Live: state = "ao vivo"; break;
     }
-    text(fit(head, L.progress.w, 0.21f, ui::font::Bold), L.progress.x, L.progress.y, 0.21f, headColor, ui::font::Bold);
-    rect(R{L.progress.x, L.progress.y + 22 * u, L.progress.w, 6 * u}, theme::Surface);
-    if (ratio > 0) rect(R{L.progress.x, L.progress.y + 22 * u, L.progress.w * ratio, 6 * u}, theme::Ok);
-    if (g_syncState == SyncState::Live)
-        sub = std::to_string(g_totalLocated) + " com local no mapa  ·  " +
-              std::to_string(g_gameFoundTotal - std::min(g_gameFoundTotal, g_totalLocated)) + " sem local  ·  " +
-              std::to_string(g_totalManualOther) + " à mão";
-    else
-        sub = std::to_string(g_totalManualOther) + " pontos marcados à mão";
-    text(fit(sub, L.progress.w, 0.18f), L.progress.x, L.progress.y + 36 * u, 0.18f, theme::TextDim);
+    text(state, pg.x + pg.w - 14 * u, pg.y + 10 * u, 0.16f, live ? theme::Ok : theme::TextMuted, ui::font::Regular, ui::Align::Right);
+    if (live) {
+        const std::string n = std::to_string(g_gameFoundTotal);
+        text(n, px, pg.y + 28 * u, 0.36f, theme::Text, ui::font::Display);
+        text("de " + std::to_string(kSyncKeyCount) + " coletados", px + text_w(n, 0.36f, ui::font::Display) + 8 * u,
+             pg.y + 38 * u, 0.2f, theme::TextDim);
+    } else {
+        text(fit(g_syncState == SyncState::Unavailable ? "Só marcação manual" : "Abra um save para ler o progresso", pw, 0.22f),
+             px, pg.y + 34 * u, 0.22f, theme::TextDim);
+    }
+    const float ratio = kSyncKeyCount ? static_cast<float>(g_gameFoundTotal) / static_cast<float>(kSyncKeyCount) : 0.0f;
+    const R bar{px, pg.y + 74 * u, pw, 6 * u};
+    pill(bar, ui::Color{31, 42, 44, 255});
+    if (ratio > 0) pill(R{bar.x, bar.y, std::max(bar.h, bar.w * ratio), bar.h}, theme::Accent);
+    std::vector<std::string> chips;
+    if (live) {
+        chips.push_back(std::to_string(g_totalLocated) + " no mapa");
+        chips.push_back(std::to_string(g_gameFoundTotal - std::min(g_gameFoundTotal, g_totalLocated)) + " sem local");
+    }
+    chips.push_back(std::to_string(g_totalManualOther) + " à mão");
+    float cx = px;
+    for (const auto& c : chips) {
+        const float cw = text_w(c, 0.16f) + 16 * u;
+        if (cx + cw > px + pw) break;
+        rrect(R{cx, pg.y + 88 * u, cw, 20 * u}, ui::Color{23, 31, 34, 255}, 6 * u);
+        text_mid(c, R{cx, pg.y + 88 * u, cw, 20 * u}, 0.16f, theme::TextDim, ui::font::Regular, ui::Align::Center);
+        cx += cw + 6 * u;
+    }
 
     // List: category tree, or search results
     const bool searching = !g_query.empty();
@@ -1916,59 +2045,69 @@ void draw_sidebar() {
     std::size_t hoverRow = n;
     if (hovered(L.list)) hoverRow = g_listScroll + static_cast<std::size_t>((g_my - L.list.y) / L.rowH);
     if (searching && g_results.empty())
-        text_mid("Nada encontrado", R{L.list.x, L.list.y, L.list.w, 40 * u}, 0.23f, theme::TextDim, ui::font::Regular, ui::Align::Center);
+        text_mid("Nada encontrado", R{L.list.x, L.list.y, L.list.w, 40 * u}, 0.22f, theme::TextDim, ui::font::Regular, ui::Align::Center);
     for (std::size_t row = 0; row < L.rows; ++row) {
         const std::size_t i = g_listScroll + row;
         if (i >= n) break;
         const R r{L.list.x, L.list.y + L.rowH * static_cast<float>(row), rowW, L.rowH - 2 * u};
-        if (i == hoverRow) rect(r, theme::SurfaceHover);
+        if (i == hoverRow) rrect(r, theme::SurfaceHover, 8 * u);
         if (searching) {
             const Point* p = g_results[i];
-            if (p == g_selected) rect(r, theme::Surface);
-            if (g_pinTex[p->pin]) image(g_pinTex[p->pin], R{r.x + 4 * u, r.y + 2 * u, 22 * u, 25 * u});
+            if (p == g_selected && i != hoverRow) rrect(r, theme::Surface, 8 * u);
+            if (g_pinTex[p->pin]) image(g_pinTex[p->pin], R{r.x + 8 * u, r.y + 5 * u, 22 * u, 25 * u});
             const bool d = is_collected(p);
-            text_mid(fit(p->name, r.w - 150 * u, 0.22f), R{r.x + 32 * u, r.y, r.w, r.h}, 0.22f, d ? theme::TextDim : theme::Text);
-            text_mid(fit(kKinds[p->kind].name, 110 * u, 0.17f), r, 0.17f, kKinds[p->kind].color, ui::font::Regular,
-                     ui::Align::Right, 6 * u);
+            text_mid(fit(p->name, r.w - 160 * u, 0.21f), R{r.x + 38 * u, r.y, r.w, r.h}, 0.21f, d ? theme::TextMuted : theme::Text);
+            text_mid(fit(kKinds[p->kind].name, 110 * u, 0.16f), r, 0.16f, kKinds[p->kind].color, ui::font::Regular,
+                     ui::Align::Right, 10 * u);
             continue;
         }
         const TreeRow& t = g_tree[i];
         if (t.kind < 0) {
-            rect(r, theme::Header);
-            std::size_t on = 0, all = 0, gd = 0, gt = 0;
+            std::size_t on = 0, all = 0;
             for (std::size_t k = 0; k < kKindCount; ++k) {
                 if (kKinds[k].group != t.group) continue;
                 ++all; if (g_kindVisible[k]) ++on;
-                gd += g_kindDone[k]; gt += g_kindTotal[k];
             }
-            checkbox(r.x + 6 * u, r.y + (r.h - 14 * u) * 0.5f, on == 0 ? 0 : on == all ? 2 : 1, theme::Accent);
-            text_mid(std::string(g_groupOpen[t.group] ? "- " : "+ ") + kGroupNames[t.group], R{r.x + 28 * u, r.y, r.w, r.h},
-                     0.23f, theme::Accent, ui::font::Bold);
-            (void)gd; (void)gt;
+            const ui::Color c = on ? theme::Accent : theme::TextDim;
+            checkbox(r.x + 8 * u, r.y + (r.h - 16 * u) * 0.5f, on == 0 ? 0 : on == all ? 2 : 1, theme::Accent);
+            icon(g_groupOpen[t.group] ? IcoChevDown : IcoChevRight, R{r.x + 34 * u, r.y + (r.h - 14 * u) * 0.5f, 14 * u, 14 * u}, c);
+            static const char* kGroupCaps[kGroupCount] = {"COLECIONÁVEIS", "ATIVIDADES", "CRIME", "LOCAIS", "OUTROS"};
+            text_mid(kGroupCaps[t.group], R{r.x + 56 * u, r.y, r.w, r.h}, 0.18f, c, ui::font::Bold);
+            text_mid(std::to_string(on) + " de " + std::to_string(all), r, 0.16f, theme::TextMuted, ui::font::Regular,
+                     ui::Align::Right, 10 * u);
         } else {
             const Kind& k = kKinds[t.kind];
             const bool on = g_kindVisible[t.kind];
-            checkbox(r.x + 18 * u, r.y + (r.h - 14 * u) * 0.5f, on ? 2 : 0, k.color);
-            if (g_pinTex[k.pin]) image(g_pinTex[k.pin], R{r.x + 38 * u, r.y + 2 * u, 22 * u, 25 * u}, on ? 0xFFFFFFFFu : 0xFFFFFF70u);
-            text_mid(fit(k.name, r.w - 150 * u, 0.21f), R{r.x + 66 * u, r.y, r.w, r.h}, 0.21f, on ? theme::Text : theme::TextMuted);
+            checkbox(r.x + 8 * u, r.y + (r.h - 16 * u) * 0.5f, on ? 2 : 0, k.color);
+            if (g_pinTex[k.pin]) image(g_pinTex[k.pin], R{r.x + 32 * u, r.y + 5 * u, 22 * u, 25 * u}, on ? 0xFFFFFFFFu : 0xFFFFFF60u);
             // Synced categories: the game's own count (green). Others: points marked by hand.
-            const bool live = kind_synced(t.kind) && g_syncState == SyncState::Live;
-            const std::string count = live ? std::to_string(g_kindGameFound[t.kind]) + "/" + std::to_string(g_kindGameTotal[t.kind])
-                                           : std::to_string(g_kindManual[t.kind]) + "/" + std::to_string(g_kindTotal[t.kind]);
-            text_mid(count, r, 0.19f, live ? theme::Ok : on ? theme::TextDim : theme::TextMuted, ui::font::Regular, ui::Align::Right, 8 * u);
+            const bool sync = kind_synced(t.kind) && g_syncState == SyncState::Live;
+            const std::size_t done = sync ? g_kindGameFound[t.kind] : g_kindManual[t.kind];
+            const std::size_t total = sync ? g_kindGameTotal[t.kind] : g_kindTotal[t.kind];
+            const std::string count = std::to_string(done) + "/" + std::to_string(total);
+            const float nameX = r.x + 62 * u, nameW = r.w - 62 * u - 70 * u;
+            text(fit(k.name, nameW, 0.2f), nameX, r.y + 4 * u, 0.2f, on ? theme::Text : theme::TextMuted);
+            const R bar2{nameX, r.y + r.h - 7 * u, nameW, 3 * u};
+            rrect(bar2, theme::SurfaceHover, 1.5f * u);
+            if (done && total)
+                rrect(R{bar2.x, bar2.y, std::max(3 * u, bar2.w * static_cast<float>(done) / static_cast<float>(total)), bar2.h},
+                      on ? k.color : theme::TextMuted, 1.5f * u);
+            text_mid(count, r, 0.18f, sync && done ? theme::Ok : on ? theme::TextDim : theme::TextMuted, ui::font::Regular,
+                     ui::Align::Right, 10 * u);
             if (static_cast<std::size_t>(i) == hoverRow) g_infoKind = t.kind, g_infoY = r.y;
         }
     }
     if (scroll) {
-        const R track{L.list.x + L.list.w - 4 * u, L.list.y, 4 * u, L.list.h};
-        rect(track, theme::Surface);
+        const R trackR{L.list.x + L.list.w - 4 * u, L.list.y, 4 * u, L.list.h};
+        pill(trackR, theme::Surface);
         const float th = std::max(24 * u, L.list.h * static_cast<float>(L.rows) / static_cast<float>(n));
         const float ty = L.list.y + (L.list.h - th) * static_cast<float>(g_listScroll) / static_cast<float>(n - L.rows);
-        rect(R{track.x, ty, track.w, th}, theme::TextMuted);
+        pill(R{trackR.x, ty, trackR.w, th}, theme::TextMuted);
     }
+    rect(R{L.side.x + 16 * u, L.footer.y - 6 * u, L.side.w - 32 * u, std::max(1.0f, u)}, ui::Color{255, 255, 255, 14});
     text(fit(searching ? std::to_string(g_results.size()) + " resultados  ·  Del limpa  ·  Enter abre o primeiro"
-                       : "Clique: ligar/desligar  ·  +/- no grupo: abrir/fechar", L.footer.w, 0.18f),
-         L.footer.x, L.footer.y, 0.18f, theme::TextMuted);
+                       : "Clique: ligar/desligar  ·  seta no grupo: abrir/fechar", L.footer.w, 0.16f),
+         L.footer.x, L.footer.y + 2 * u, 0.16f, theme::TextMuted);
 }
 
 
@@ -2000,15 +2139,14 @@ void draw_kind_info() {
         lines.push_back({"Sem leitura do jogo nesta categoria: marcação manual.", theme::TextDim});
         lines.push_back({"Pontos no mapa: " + std::to_string(g_kindTotal[k]) + "  ·  marcados à mão: " + std::to_string(g_kindManual[k]), theme::Text});
     }
-    const float u = g_u, w = 470 * u, h = (40 + 24 * static_cast<float>(lines.size())) * u;
-    const float x = L.side.x + L.side.w + 10 * u;
+    const float u = g_u, w = 470 * u, h = (52 + 24 * static_cast<float>(lines.size())) * u;
+    const float x = L.side.x + L.side.w + 12 * u;
     const float y = std::min(g_infoY, g_H - h - 12 * u);
-    const R box{x, y, w, h};
-    rect(box, theme::Panel);
-    rect(R{x, y, 4 * u, h}, kind.color);
-    text(fit(kind.name, w - 24 * u, 0.25f, ui::font::Bold), x + 14 * u, y + 8 * u, 0.25f, theme::White, ui::font::Bold);
-    float ly = y + 38 * u;
-    for (const auto& [line, color] : lines) { text(fit(line, w - 24 * u, 0.19f), x + 14 * u, ly, 0.19f, color); ly += 24 * u; }
+    panel(R{x, y, w, h}, 12 * u);
+    rrect(R{x + 18 * u, y + 20 * u, 10 * u, 10 * u}, kind.color, 5 * u);
+    text(fit(kind.name, w - 60 * u, 0.25f, ui::font::Display), x + 38 * u, y + 12 * u, 0.25f, theme::Text, ui::font::Display);
+    float ly = y + 46 * u;
+    for (const auto& [line, color] : lines) { text(fit(line, w - 36 * u, 0.18f), x + 18 * u, ly, 0.18f, color); ly += 24 * u; }
 }
 
 // ============================================================================
@@ -2041,92 +2179,265 @@ std::string sync_status_line(const Point* p) {
     return s + " · ainda não coletado";
 }
 
+// "Coletei" on the card or the enlarged picture.
+void collect_click(const Point* p) {
+    if (is_game_collected(p)) shvi::notify("Tekila Map: este item foi confirmado pelo jogo", 2500);
+    else set_collected(p, !is_manual_collected(p));
+}
+
+// A rounded tag: an optional colour dot, then the text.
+float chip(const std::string& s, float x, float y, float maxW, ui::Color bg, ui::Color fg, bool dot) {
+    const float u = g_u, pad = dot ? 25 * u : 10 * u;
+    const float cw = std::min(maxW, text_w(s, 0.17f) + pad + 10 * u);
+    if (cw < pad + 20 * u) return 0.0f;
+    const R c{x, y, cw, 24 * u};
+    pill(c, bg);
+    if (dot) rrect(R{c.x + 10 * u, c.y + 8.5f * u, 7 * u, 7 * u}, fg, 3.5f * u);
+    text_mid(fit(s, cw - pad - 8 * u, 0.17f), R{c.x + pad, c.y, cw, c.h}, 0.17f, fg);
+    return cw;
+}
+
 void draw_card() {
     for (auto& b : g_cardBtn) b = R{0, 0, 0, 0};
+    g_shotRect = R{0, 0, 0, 0};
     if (!g_selected) { L.card.h = 0; return; }
     const Point& p = *g_selected;
     const Kind& k = kKinds[p.kind];
-    const float u = g_u, x = L.card.x + 16 * u, w = L.card.w - 32 * u;
-    struct Line { std::string s; float scale; ui::Color c; int font; float h; };
-    std::vector<Line> lines;
-    for (const auto& s : wrap(p.name, w - 40 * u, 0.32f, ui::font::Bold, 2)) lines.push_back({s, 0.32f, theme::White, ui::font::Bold, 34 * u});
-    std::string meta = k.name;
-    if (p.area[0]) meta += std::string("  ·  ") + p.area;
-    lines.push_back({fit(meta, w, 0.21f), 0.21f, k.color, ui::font::Regular, 26 * u});
-    if (p.type[0]) lines.push_back({fit(p.type, w, 0.2f), 0.2f, theme::TextDim, ui::font::Regular, 26 * u});
-    const std::string desc = p.description[0] ? p.description : "Sem descrição.";
-    for (const auto& s : wrap(desc, w, 0.22f, ui::font::Regular, 7)) lines.push_back({s, 0.22f, theme::Text, ui::font::Regular, 25 * u});
-
+    const float u = g_u, x = L.card.x + 20 * u, w = L.card.w - 40 * u;
     const std::uint32_t shot = shot_texture(p);
-    const float shotH = shot ? w * 9.0f / 16.0f : 0.0f;
-    float h = 20 * u;
-    for (const auto& l : lines) h += l.h;
-    h += 12 * u + 34 * u + 16 * u + 22 * u + 22 * u + (shot ? shotH + 12 * u : 0.0f);
+    const float shotW = L.card.w - 24 * u, shotH = shot ? shotW * 9.0f / 16.0f : 0.0f;
+    const auto title = wrap(p.name, shot ? w : w - 40 * u, 0.29f, ui::font::Display, 2);
+    const auto desc = wrap(p.description[0] ? p.description : "Sem descrição.", w, 0.2f, ui::font::Regular, 6);
+
+    float h = 12 * u + (shot ? shotH + 16 * u : 8 * u);           // picture
+    h += 24 * u + 14 * u;                                          // tags
+    h += 32 * u * static_cast<float>(title.size());                // title
+    if (p.type[0]) h += 24 * u;                                    // type
+    h += 6 * u + 23 * u * static_cast<float>(desc.size()) + 16 * u; // description
+    h += 44 * u + 16 * u + 13 * u + 2 * 22 * u + 8 * u;            // buttons, divider, status lines
     L.card.h = h;
-    rect(L.card, theme::Panel);
-    rect(R{L.card.x, L.card.y, L.card.w, 4 * u}, k.color);
-    if (g_pinTex[p.pin]) image(g_pinTex[p.pin], R{L.card.x + L.card.w - 48 * u, L.card.y + 14 * u, 30 * u, 34 * u});
-    float y = L.card.y + 16 * u;
-    for (const auto& l : lines) { text(l.s, x, y, l.scale, l.c, l.font); y += l.h; }
-    g_shotRect = R{0, 0, 0, 0};
+    panel(L.card);
+
+    float y = L.card.y + 12 * u;
     if (shot) {
-        y += 6 * u;
-        g_shotRect = R{x, y, w, shotH};
-        rect(R{x - 2 * u, y - 2 * u, w + 4 * u, shotH + 4 * u}, theme::Border);
+        g_shotRect = R{L.card.x + 12 * u, y, shotW, shotH};
         image(shot, g_shotRect);
-        if (hovered(g_shotRect)) text_mid("Clique para ampliar", R{x, y + shotH - 26 * u, w, 26 * u}, 0.17f, theme::White,
-                                          ui::font::Regular, ui::Align::Right, 6 * u);
-        y += shotH + 6 * u;
+        const std::string ex = "Ampliar";
+        const float ew = text_w(ex, 0.17f) + 40 * u;
+        const R e{g_shotRect.x + g_shotRect.w - ew - 10 * u, g_shotRect.y + g_shotRect.h - 36 * u, ew, 26 * u};
+        rrect(e, ui::Color{8, 10, 15, static_cast<std::uint8_t>(hovered(g_shotRect) ? 235 : 190)}, 7 * u);
+        icon(IcoExpand, R{e.x + 10 * u, e.y + 6 * u, 14 * u, 14 * u}, theme::Text);
+        text_mid(ex, R{e.x + 30 * u, e.y, ew, e.h}, 0.17f, theme::Text);
+        g_cardBtn[3] = R{g_shotRect.x + g_shotRect.w - 40 * u, g_shotRect.y + 10 * u, 30 * u, 30 * u};
+        rrect(g_cardBtn[3], ui::Color{8, 10, 15, static_cast<std::uint8_t>(hovered(g_cardBtn[3]) ? 240 : 200)}, 8 * u);
+        y += shotH + 16 * u;
+    } else {
+        g_cardBtn[3] = R{L.card.x + L.card.w - 46 * u, L.card.y + 16 * u, 30 * u, 30 * u};
+        rrect(g_cardBtn[3], hovered(g_cardBtn[3]) ? theme::SurfaceHover : theme::Surface, 8 * u);
+        y += 8 * u;
     }
-    y += 12 * u;
-    const float bw = (w - 18 * u) / 4.0f;
-    for (int i = 0; i < 4; ++i) g_cardBtn[i] = R{x + i * (bw + 6 * u), y, bw, 34 * u};
-    const bool byGame = is_game_collected(&p);
-    button(g_cardBtn[0], byGame ? "Pelo jogo" : is_collected(&p) ? "Coletado" : "Coletei", is_collected(&p), 0.19f);
-    button(g_cardBtn[1], is_pinned(&p) ? "Desmarcar" : "Marcar no jogo", is_pinned(&p), 0.19f);
+    icon(IcoClose, R{g_cardBtn[3].x + 8 * u, g_cardBtn[3].y + 8 * u, 14 * u, 14 * u}, theme::Text);
+
+    float cx = x;
+    const float right = shot ? x + w : x + w - 40 * u;
+    cx += chip(k.name, cx, y, right - cx, ui::Color{k.color.r, k.color.g, k.color.b, 40}, k.color, true) + 6 * u;
+    if (p.area[0]) chip(p.area, cx, y, right - cx, theme::Surface, theme::TextDim, false);
+    y += 24 * u + 14 * u;
+    for (const auto& s : title) { text(s, x, y, 0.29f, theme::Text, ui::font::Display); y += 32 * u; }
+    if (p.type[0]) { text(fit(p.type, w, 0.18f), x, y, 0.18f, theme::TextMuted); y += 24 * u; }
+    y += 6 * u;
+    for (const auto& s : desc) { text(s, x, y, 0.2f, theme::TextDim); y += 23 * u; }
+    y += 16 * u;
+
+    const float bw = (w - 16 * u) / 3.0f;
+    for (int i = 0; i < 3; ++i) g_cardBtn[i] = R{x + i * (bw + 8 * u), y, bw, 44 * u};
+    const bool byGame = is_game_collected(&p), done = is_collected(&p), pinned = is_pinned(&p);
+    button(g_cardBtn[0], byGame ? "Pelo jogo" : done ? "Coletado" : "Coletei", done, 0.2f, IcoCheck, done ? Btn::Toggle : Btn::Primary);
+    button(g_cardBtn[1], pinned ? "Desmarcar" : "Marcar", pinned, 0.2f, IcoPin, Btn::Toggle);
     const bool gpsHere = g_gpsSet && std::fabs(g_gpsX - p.x) < 1.0f && std::fabs(g_gpsY - p.y) < 1.0f;
-    button(g_cardBtn[2], gpsHere ? "GPS ativo" : "GPS", gpsHere, 0.19f);
-    button(g_cardBtn[3], "Fechar", false, 0.19f);
-    y += 34 * u + 12 * u;
-    text(fit(sync_status_line(&p), w, 0.17f), x, y, 0.17f, byGame ? theme::Ok : theme::TextMuted);
-    y += 22 * u;
+    button(g_cardBtn[2], gpsHere ? "GPS ativo" : "GPS", gpsHere, 0.2f, IcoGps, Btn::Toggle);
+    y += 44 * u + 16 * u;
+
+    rect(R{x, y, w, std::max(1.0f, u)}, ui::Color{255, 255, 255, 14});
+    y += 13 * u;
     std::string height;
     if (p.zsrc == 1) height = "Altura: dados do jogo (GTAVIMap), z = " + std::to_string(static_cast<int>(std::lround(p.z))) + " m";
     else if (const auto it = g_groundZ.find(&p); it != g_groundZ.end())
         height = "Altura: chão do jogo neste ponto, z = " + std::to_string(static_cast<int>(std::lround(it->second))) + " m";
     else height = "Altura: medida no chão do jogo quando você estiver a menos de 250 m";
-    text(fit(height, w, 0.17f), x, y, 0.17f, theme::TextMuted);
+    const std::pair<std::string, ui::Color> status[2] = {{sync_status_line(&p), byGame ? theme::Ok : theme::TextMuted},
+                                                         {height, theme::TextMuted}};
+    for (const auto& [s, c] : status) {
+        rrect(R{x, y + 8 * u, 6 * u, 6 * u}, c, 3 * u);
+        text(fit(s, w - 14 * u, 0.16f), x + 14 * u, y + 1 * u, 0.16f, c);
+        y += 22 * u;
+    }
 }
 
-// The spot's picture, large, in the middle of the screen (click or Esc closes it).
+// The spot's picture, large, in the middle of the screen, with the other pictures of its category.
+R g_zoomBtn[5]{}; // previous, next, collect, back to the map, close
+
+std::vector<const Point*> shot_siblings(const Point& p) {
+    std::vector<const Point*> list;
+    for (const auto& q : kPoints)
+        if (q.kind == p.kind && g_shotIds.contains(q.id)) list.push_back(&q);
+    return list;
+}
+
+void step_shot(int dir) {
+    if (!g_selected) return;
+    const auto list = shot_siblings(*g_selected);
+    if (list.size() < 2) return;
+    const auto it = std::find(list.begin(), list.end(), g_selected);
+    const std::ptrdiff_t n = static_cast<std::ptrdiff_t>(list.size());
+    const std::ptrdiff_t i = it == list.end() ? 0 : ((it - list.begin()) + dir + n) % n;
+    g_selected = list[static_cast<std::size_t>(i)]; // not select_point: the picture stays open
+    center_on(g_selected->x, g_selected->y);
+}
+
 void draw_shot_zoom() {
+    for (auto& b : g_zoomBtn) b = R{0, 0, 0, 0};
     if (!g_shotZoom || !g_selected) { g_shotZoom = false; return; }
-    const std::uint32_t shot = shot_texture(*g_selected);
+    const Point& p = *g_selected;
+    const std::uint32_t shot = shot_texture(p);
     if (!shot) { g_shotZoom = false; return; }
-    rect(R{0, 0, g_W, g_H}, ui::Color{0, 0, 0, 170});
-    float w = g_W * 0.7f, h = w * 9.0f / 16.0f;
-    if (h > g_H * 0.8f) { h = g_H * 0.8f; w = h * 16.0f / 9.0f; }
-    const R r{(g_W - w) * 0.5f, (g_H - h) * 0.5f, w, h};
-    rect(R{r.x - 3 * g_u, r.y - 3 * g_u, r.w + 6 * g_u, r.h + 6 * g_u}, theme::Accent);
+    const float u = g_u;
+    const Kind& k = kKinds[p.kind];
+    rect(R{0, 0, g_W, g_H}, theme::Overlay);
+
+    // Shown at most at its own size: a 320x180 picture is not stretched past 720 px.
+    const bool hd = g_shotHd.contains(p.id);
+    float w = hd ? std::min(1280 * u, g_W * 0.8f) : std::min(720 * u, g_W * 0.6f), h = w * 9.0f / 16.0f;
+    if (h > g_H * 0.68f) { h = g_H * 0.68f; w = h * 16.0f / 9.0f; }
+    const R r{(g_W - w) * 0.5f, (g_H - h) * 0.5f - 30 * u, w, h};
+
+    // Top bar
+    float tx = 48 * u;
+    if (g_uiTex[Logo]) { image(g_uiTex[Logo], R{tx, 28 * u, 48 * u, 48 * u}); tx += 60 * u; }
+    tx += chip(k.name, tx, 40 * u, 400 * u, ui::Color{k.color.r, k.color.g, k.color.b, 40}, k.color, true) + 10 * u;
+    if (p.area[0]) text_mid(fit(p.area, 300 * u, 0.18f), R{tx, 40 * u, 300 * u, 24 * u}, 0.18f, theme::TextDim);
+    g_zoomBtn[4] = R{g_W - 48 * u - 44 * u, 30 * u, 44 * u, 44 * u};
+    rframe(g_zoomBtn[4], hovered(g_zoomBtn[4]) ? theme::SurfaceHover : theme::Surface, theme::Border, 12 * u);
+    icon(IcoClose, R{g_zoomBtn[4].x + 13 * u, g_zoomBtn[4].y + 13 * u, 18 * u, 18 * u}, theme::Text);
+
+    rrect(R{r.x - 2 * u, r.y - 2 * u, r.w + 4 * u, r.h + 4 * u}, ui::Color{255, 255, 255, 30}, 4 * u);
     image(shot, r);
-    text_mid(g_selected->name, R{r.x, r.y + r.h + 8 * g_u, r.w, 30 * g_u}, 0.25f, theme::White, ui::font::Bold, ui::Align::Center);
+
+    const auto list = shot_siblings(p);
+    const auto it = std::find(list.begin(), list.end(), &p);
+    const std::size_t index = it == list.end() ? 0 : static_cast<std::size_t>(it - list.begin());
+    if (list.size() > 1) {
+        const float s = 56 * u;
+        g_zoomBtn[0] = R{r.x - 28 * u - s, r.y + (r.h - s) * 0.5f, s, s};
+        g_zoomBtn[1] = R{r.x + r.w + 28 * u, r.y + (r.h - s) * 0.5f, s, s};
+        for (int i = 0; i < 2; ++i) {
+            if (g_zoomBtn[i].x < 0 || g_zoomBtn[i].x + s > g_W) { g_zoomBtn[i] = R{0, 0, 0, 0}; continue; }
+            rframe(g_zoomBtn[i], hovered(g_zoomBtn[i]) ? theme::SurfaceHover : theme::Panel, theme::Border, s * 0.5f);
+            icon(i == 0 ? IcoPrev : IcoNext, R{g_zoomBtn[i].x + 17 * u, g_zoomBtn[i].y + 17 * u, 22 * u, 22 * u}, theme::Text);
+        }
+    }
+
+    // Caption and actions
+    const float cy = r.y + r.h + 24 * u;
+    const float bw = 150 * u;
+    g_zoomBtn[3] = R{r.x + r.w - bw, cy + 4 * u, bw, 44 * u};
+    g_zoomBtn[2] = R{g_zoomBtn[3].x - 8 * u - bw, cy + 4 * u, bw, 44 * u};
+    const bool done = is_collected(&p);
+    button(g_zoomBtn[2], is_game_collected(&p) ? "Pelo jogo" : done ? "Coletado" : "Coletei", done, 0.2f, IcoCheck,
+           done ? Btn::Toggle : Btn::Primary);
+    button(g_zoomBtn[3], "Ir no mapa", false, 0.2f, IcoPin);
+    const float capW = g_zoomBtn[2].x - 24 * u - r.x;
+    text(fit(p.name, capW, 0.32f, ui::font::Display), r.x, cy, 0.32f, theme::Text, ui::font::Display);
+    const auto src = g_shotHd.find(p.id);
+    const std::string source = src == g_shotHd.end() ? "Open GTA 6 Map (CC BY 4.0, baixa resolução)"
+                               : src->second == "gtadb" ? "GTADB.ORG and contributors (CC BY 4.0), recortada"
+                               : src->second == "opengta6" ? "Open GTA 6 Map (CC BY 4.0)"
+                                                           : "GTAVIMap (jeanropke)";
+    std::string sub = "Foto " + std::to_string(index + 1) + " de " + std::to_string(list.size()) + " nesta categoria  ·  fonte: " + source;
+    text(fit(sub, capW, 0.18f), r.x, cy + 38 * u, 0.18f, theme::TextDim);
+
+    // Keys
+    const std::pair<const char*, const char*> keys[] = {{"<  >", "trocar foto"}, {"Esc", "voltar ao mapa"}};
+    float total = 0.0f;
+    for (const auto& [kk, label] : keys) total += text_w(kk, 0.16f, ui::font::Bold) + 16 * u + 6 * u + text_w(label, 0.17f) + 24 * u;
+    float kx = (g_W - total) * 0.5f;
+    const float ky = g_H - 52 * u;
+    for (const auto& [kk, label] : keys) {
+        const float kw = text_w(kk, 0.16f, ui::font::Bold) + 16 * u;
+        rframe(R{kx, ky, kw, 22 * u}, theme::SurfaceHover, theme::Border, 5 * u);
+        text_mid(kk, R{kx, ky, kw, 22 * u}, 0.16f, theme::Text, ui::font::Bold, ui::Align::Center);
+        kx += kw + 6 * u;
+        text_mid(label, R{kx, ky, 300 * u, 22 * u}, 0.17f, theme::TextDim);
+        kx += text_w(label, 0.17f) + 24 * u;
+    }
 }
 
 void draw_tools() {
-    button(L.tools[0], g_nightTheme ? "Tema: noite" : "Tema: dia", false, 0.2f);
-    button(L.tools[1], "Centralizar em mim", false, 0.2f);
-    button(L.tools[2], "Limpar marcas (" + std::to_string(g_pins.size()) + ")", false, 0.2f);
-    button(L.tools[3], "Exportar progresso", false, 0.2f);
-    button(L.tools[4], "Importar progresso", false, 0.2f);
+    const float u = g_u;
+    panel(L.toolbar, 14 * u);
+    const UiImage icons[5] = {g_nightTheme ? IcoMoon : IcoSun, IcoTarget, IcoTrash, IcoExport, IcoImport};
+    const std::string labels[5] = {g_nightTheme ? "Tema: noite" : "Tema: dia", "Centralizar em mim",
+                                   "Limpar marcas (" + std::to_string(g_pins.size()) + ")", "Exportar progresso",
+                                   "Importar progresso"};
+    int hoverTool = -1;
+    for (int i = 0; i < 5; ++i) {
+        const R& t = L.tools[i];
+        const bool hover = hovered(t);
+        if (hover) { rrect(t, theme::SurfaceHover, 10 * u); hoverTool = i; }
+        icon(icons[i], R{t.x + 12 * u, t.y + 12 * u, 20 * u, 20 * u}, hover ? theme::Text : ui::Color{195, 200, 214, 255});
+    }
+    if (!g_pins.empty()) {
+        const std::string n = g_pins.size() > 99 ? "99+" : std::to_string(g_pins.size());
+        const float bw = std::max(18 * u, text_w(n, 0.15f, ui::font::Bold) + 10 * u);
+        const R b{L.tools[2].x + L.tools[2].w - bw + 2 * u, L.tools[2].y - 2 * u, bw, 18 * u};
+        pill(b, theme::Accent);
+        text_mid(n, b, 0.15f, theme::OnAccent, ui::font::Bold, ui::Align::Center);
+    }
+    rect(R{L.tools[2].x + L.tools[2].w + 6 * u, L.toolbar.y + 14 * u, std::max(1.0f, u), L.toolbar.h - 28 * u}, theme::Border);
+
+    // Help: the mouse and keys, as key caps, between the sidebar and the toolbar.
+    const std::string close = "Esc/" + g_toggleName;
+    const std::pair<std::string, std::string> keys[] = {
+        {"Arrastar", "mover"}, {"Roda", "zoom"}, {"Clique", "detalhes"}, {"Botão dir.", "marcar / GPS"}, {close, "fechar"}};
+    const float hx = L.side.x + L.side.w + 12 * u, hy = g_H - 20 * u - 40 * u;
+    float kx = hx + 14 * u, endX = hx;
+    std::vector<std::pair<R, std::string>> caps;
+    std::vector<std::pair<float, std::string>> labels2;
+    for (const auto& [kk, label] : keys) {
+        const float kw = text_w(kk, 0.15f, ui::font::Bold) + 14 * u;
+        const float next = kx + kw + 6 * u + text_w(label, 0.16f) + 18 * u;
+        if (next > L.toolbar.x - 12 * u) break;
+        caps.push_back({R{kx, hy + 9 * u, kw, 22 * u}, kk});
+        labels2.push_back({kx + kw + 6 * u, label});
+        endX = next - 4 * u;
+        kx = next;
+    }
+    if (!caps.empty()) {
+        rframe(R{hx, hy, endX - hx, 40 * u}, ui::Color{14, 17, 24, 225}, ui::Color{255, 255, 255, 14}, 12 * u);
+        for (const auto& [c, s] : caps) {
+            rframe(c, theme::SurfaceHover, theme::Border, 5 * u);
+            text_mid(s, c, 0.15f, theme::Text, ui::font::Bold, ui::Align::Center);
+        }
+        for (const auto& [lx, s] : labels2) text_mid(s, R{lx, hy, 300 * u, 40 * u}, 0.16f, theme::TextDim);
+    }
+
     // Credit required by CC BY 4.0.
-    const R credit{g_W - 16 * g_u - 900 * g_u, g_H - 16 * g_u - 26 * g_u, 900 * g_u, 26 * g_u};
-    rect(credit, ui::Color{0, 0, 0, 150});
-    text_mid("Mapa: Open GTA 6 Map (fbritoferreira, CC BY 4.0)  ·  Nomes: gtadb.org (CC BY 4.0)  ·  Posições verificadas: GTAVIMap (jeanropke)  ·  Chaves: gta6-hash-database (MIT)", credit, 0.17f, theme::TextDim,
-             ui::font::Regular, ui::Align::Right, 8 * g_u);
-    const R help{L.side.x + L.side.w + 12 * g_u, g_H - 16 * g_u - 26 * g_u, 720 * g_u, 26 * g_u};
-    rect(help, ui::Color{0, 0, 0, 150});
-    text_mid("Arrastar: mover  ·  Roda: zoom  ·  Clique: detalhes  ·  Botão direito: marcar no jogo / GPS  ·  Esc/" + g_toggleName + ": fechar", help, 0.17f,
-             theme::TextDim, ui::font::Regular, ui::Align::Left, 8 * g_u);
+    const std::string credit = "Mapa: Open GTA 6 Map (fbritoferreira, CC BY 4.0)  ·  Nomes: gtadb.org (CC BY 4.0)  ·  "
+                               "Posições e fotos: GTAVIMap (jeanropke)  ·  Fotos: GTADB.ORG (CC BY 4.0)  ·  Chaves: gta6-hash-database (MIT)";
+    const float cw = std::min(text_w(credit, 0.15f) + 20 * u, g_W - L.side.x - L.side.w - 40 * u);
+    const R cr{g_W - 20 * u - cw, L.toolbar.y - 32 * u, cw, 22 * u};
+    rrect(cr, ui::Color{0, 0, 0, 150}, 6 * u);
+    text_mid(fit(credit, cw - 20 * u, 0.15f), cr, 0.15f, theme::TextMuted, ui::font::Regular, ui::Align::Right, 10 * u);
+
+    if (hoverTool >= 0) {
+        const std::string& s = labels[hoverTool];
+        const float tw = text_w(s, 0.18f) + 26 * u;
+        const R& t = L.tools[hoverTool];
+        const float tx = std::min(t.x + t.w * 0.5f - tw * 0.5f, g_W - 20 * u - tw);
+        const R tip{tx, L.toolbar.y - 46 * u, tw, 34 * u};
+        panel(tip, 8 * u);
+        text_mid(s, tip, 0.18f, theme::Text, ui::font::Regular, ui::Align::Center);
+    }
 }
 
 void draw_cursor() {
@@ -2283,7 +2594,7 @@ void click_list(std::size_t i) {
     const TreeRow t = g_tree[i];
     if (t.kind < 0) {
         // Left part (checkbox) toggles the group's layers; the rest opens/closes it.
-        if (g_mx < L.list.x + 26 * g_u) {
+        if (g_mx < L.list.x + 30 * g_u) {
             bool any = false;
             for (std::size_t k = 0; k < kKindCount; ++k) if (kKinds[k].group == t.group && g_kindVisible[k]) any = true;
             for (std::size_t k = 0; k < kKindCount; ++k) if (kKinds[k].group == t.group) g_kindVisible[k] = !any;
@@ -2302,7 +2613,13 @@ void click_list(std::size_t i) {
 }
 
 void handle_click(float x, float y) {
-    if (g_shotZoom) { g_shotZoom = false; return; } // any click closes the enlarged picture
+    if (g_shotZoom) { // the enlarged picture: its buttons, or any other click closes it
+        if (g_zoomBtn[0].contains(x, y)) step_shot(-1);
+        else if (g_zoomBtn[1].contains(x, y)) step_shot(1);
+        else if (g_zoomBtn[2].contains(x, y) && g_selected) collect_click(g_selected);
+        else g_shotZoom = false;
+        return;
+    }
     if (L.close.contains(x, y)) { close_map(); return; }
     for (int i = 0; i < 3; ++i) {
         if (!L.actions[i].contains(x, y)) continue;
@@ -2314,11 +2631,7 @@ void handle_click(float x, float y) {
     if (L.list.contains(x, y)) { click_list(g_listScroll + static_cast<std::size_t>((y - L.list.y) / L.rowH)); return; }
     if (L.side.contains(x, y)) return;
     if (g_selected) {
-        if (g_cardBtn[0].contains(x, y)) {
-            if (is_game_collected(g_selected)) shvi::notify("Tekila Map: este item foi confirmado pelo jogo", 2500);
-            else set_collected(g_selected, !is_manual_collected(g_selected));
-            return;
-        }
+        if (g_cardBtn[0].contains(x, y)) { collect_click(g_selected); return; }
         if (g_cardBtn[1].contains(x, y)) { toggle_pin(g_selected); return; }
         if (g_cardBtn[2].contains(x, y)) { set_gps(g_selected->x, g_selected->y, g_selected->name, g_selected); return; }
         if (g_cardBtn[3].contains(x, y)) { select_point(nullptr); return; }
@@ -2346,6 +2659,7 @@ void handle_key(std::uint32_t key) {
         close_map();
         return;
     }
+    if (g_shotZoom && (key == VK_LEFT || key == VK_RIGHT)) { step_shot(key == VK_LEFT ? -1 : 1); return; }
     const float step = 120.0f * g_u / g_ppu;
     switch (key) {
     case VK_LEFT: g_cx -= step; clamp_view(); return;
@@ -2458,6 +2772,7 @@ void ScriptMain(void*) {
     } else {
         scan_assets();
         load_pins();
+        load_ui();
         load_player_arrow();
     }
     rebuild_map_target();

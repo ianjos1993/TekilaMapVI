@@ -15,8 +15,8 @@ Region and neighbourhood labels are placed at the median position of the landmar
 - **Verified positions**: `data/gtavimap/verified-collectibles.tsv`, a snapshot (2026-12-14) of
   [GTAVIMap](https://jeanropke.github.io/GTAVIMap/) by jeanropke, keeping only the 432 markers whose own data
   (marker key or screenshot name) contains one of those key hashes. GTAVIMap's terms: "You may reuse the data
-  collected by GTAVIMap, subject to the rights of the game's owners." Only data is used, no GTAVIMap code, icons
-  or pictures.
+  collected by GTAVIMap, subject to the rights of the game's owners." Only data is used, no GTAVIMap code or icons;
+  its pictures go only into the local HD photo pack (see Location photos).
 - `tools/build_sync.py` ties each verified marker to the nearest Open GTA 6 Map point of the same category within
   40 m (one point per key) or adds the GTAVIMap position as a new point. No key is matched by number or order.
 - In game the plugin only *reads* `_COLLECTABLE_GET_NUM_FOUND(key)` (ScriptHook VI native table). It never opens,
@@ -55,6 +55,22 @@ Region and neighbourhood labels are placed at the median position of the landmar
 Pictures of the spots come from the screenshots of Open GTA 6 Map. They are in-game footage owned by Rockstar
 Games and are not covered by CC BY 4.0, so they are not in the public installer or in this repository:
 `assets/TekilaMap-fotos-*.zip` is a local pack, ignored by git, that `build-and-install.bat` extracts when present.
+
+Those pictures are 320x180. `tools/build_shots_hd.py` makes `assets/TekilaMap-fotos-hd.zip` (local only, same rules)
+from GTAVIMap's own screenshots (2560x1440, kept at 1280x720): a point added from GTAVIMap takes its marker's
+picture, any other point the picture of the nearest GTAVIMap marker of the same kind within 30 m. It replaces about
+900 of the pictures above (cards, WAiNK scans, flamingos, magazines, Ahol street art, book swaps, murals). This is the
+only use of GTAVIMap pictures; they are in-game footage like the others and are never in the public installer.
+
+The same script adds in-game landmark photos from [GTADB.ORG](https://map.gtadb.org) (`rolux/gtadb.org`,
+`map/photos/6/*,ig.jpg`, CC BY 4.0, "GTADB.ORG and contributors") to the points of place categories (shops, food,
+hotels, stores, banks, civic buildings and the like; not bus stops) that have no GTAVIMap picture: the nearest
+landmark with a photo within 30 m. Changes: cropped to 16:9 around the centre and resized to 1280x720. Landmark
+photos show buildings, so they are not used for collectibles. Credit is in the pack (`shots/CREDITS-fotos.txt`), on
+the map's credit line and under the enlarged picture.
+
+UI images (`tools/build_ui_assets.py`, in `TekilaMap-assets.zip` under `ui/`): corner pieces and line icons drawn
+for Tekila Map, and the Tekila GTA VI logo (the author's own, `assets/brand/tekila-logo.png`).
 
 ## Heights, missing positions and translation (0.4.0)
 

@@ -99,5 +99,7 @@ if errorlevel 1 (
   exit /b 0
 )
 > "%MARK%" echo %FOTOSTAMP%
+rem The HD pack (extracted last) must be laid again over any pack that just overwrote its pictures.
+if /i not "%~2"=="TekilaMap-fotos-hd" del "%PLUGINS%\TekilaMap\shots\.TekilaMap-fotos-hd" >nul 2>&1
 echo %~2 instalado >> "%LOG%"
 exit /b 0
