@@ -2562,6 +2562,7 @@ void open_map() {
         center_on(p.x, p.y);
     }
     subclass_game_window();
+    if (g_gameWnd) SetPropA(g_gameWnd, "TekilaMapOpen", reinterpret_cast<HANDLE>(1));
     g_hadClip = GetClipCursor(&g_savedClip) != 0;
     RECT rect{};
     if (game_client_rect(rect)) SetCursorPos((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2);
@@ -2583,7 +2584,10 @@ void close_map() {
     g_restoreControlFrames = 90;
     g_clickChecks = 3;
     g_leftHeld = g_dragging = false;
-    if (g_gameWnd) PostMessageW(g_gameWnd, kMsgCursor, 0, 0);
+    if (g_gameWnd) {
+        RemovePropA(g_gameWnd, "TekilaMapOpen");
+        PostMessageW(g_gameWnd, kMsgCursor, 0, 0);
+    }
     ClipCursor(g_hadClip ? &g_savedClip : nullptr);
 }
 
