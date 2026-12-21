@@ -189,6 +189,7 @@ std::string g_progressPath, g_assetDir;
 
 // Sidebar
 std::string g_query;
+bool g_searchFocused = false;
 std::vector<const Point*> g_results;
 std::size_t g_listScroll = 0;
 struct TreeRow { int group; int kind; }; // kind -1 = group header
@@ -1310,6 +1311,31 @@ LRESULT CALLBACK game_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             DefWindowProcW(hwnd, msg, wParam, lParam);
             return 0;
         }
+        if (g_captureInput.load()) {
+            if (msg == WM_KEYDOWN) {
+                const DWORD vk = static_cast<DWORD>(wParam);
+                const bool alt = (GetKeyState(VK_MENU) & 0x8000) != 0;
+                const bool win = (GetKeyState(VK_LWIN) & 0x8000) != 0 || (GetKeyState(VK_RWIN) & 0x8000) != 0;
+                const bool modifier = vk == VK_SHIFT || vk == VK_LSHIFT || vk == VK_RSHIFT || vk == VK_CONTROL ||
+                                      vk == VK_LCONTROL || vk == VK_RCONTROL;
+                const bool system = vk == VK_LWIN || vk == VK_RWIN || vk == VK_MENU || vk == VK_LMENU ||
+                                    vk == VK_RMENU || vk == VK_SNAPSHOT || vk == VK_F12 || modifier || alt || win;
+                if (!system) {
+                    const bool repeat = (lParam & (1LL << 30)) != 0;
+                    if (vk == g_toggleKey.load()) {
+                        if (!repeat && !g_toggleHeld.exchange(true)) push_event({InputKind::Key, vk, 0});
+                    } else {
+                        push_event({InputKind::Key, vk, 0});
+                    }
+                    return 0;
+                }
+            } else if (msg == WM_KEYUP) {
+                if (static_cast<DWORD>(wParam) == g_toggleKey.load()) g_toggleHeld = false;
+                return 0;
+            } else if (msg == WM_CHAR) {
+                return 0;
+            }
+        }
         if ((msg >= WM_MOUSEMOVE && msg <= WM_MOUSEHWHEEL) || msg == WM_XBUTTONDOWN || msg == WM_XBUTTONUP ||
             msg == WM_XBUTTONDBLCLK || msg == WM_NCLBUTTONDOWN || msg == WM_NCLBUTTONUP || msg == WM_NCRBUTTONDOWN ||
             msg == WM_NCRBUTTONUP)
@@ -1334,13 +1360,21 @@ void subclass_game_window() {
 // While the hook works it takes these keys first, so ScriptHook never passes them here.
 std::atomic<bool> g_loggedKeyFallback{false};
 void on_key(std::uint32_t key, int isDown, void*) {
-    if (g_captureInput.load() && key == VK_ESCAPE) {
-        if (isDown) push_event({InputKind::Key, key, 0});
+    if (g_captureInput.load()) {
+        if (key == g_toggleKey.load()) {
+            if (isDown && !g_loggedKeyFallback.exchange(true))
+                log_line("Tekila Map: tecla recebida pelo ScriptHook (captura de teclado inativa)");
+            if (!isDown) { g_toggleHeld = false; return; }
+            if (g_toggleHeld.exchange(true)) return;
+            push_event({InputKind::Key, key, 0});
+            return;
+        }
+        if (isDown && (!g_gameWnd || key == VK_ESCAPE)) {
+            push_event({InputKind::Key, key, 0});
+        }
         return;
     }
     if (key != g_toggleKey.load()) return;
-    if (g_captureInput.load() && isDown && !g_loggedKeyFallback.exchange(true))
-        log_line("Tekila Map: tecla recebida pelo ScriptHook (captura de teclado inativa)");
     if (!isDown) { g_toggleHeld = false; return; }
     if (g_toggleHeld.exchange(true)) return; // auto-repeat while held
     push_event({InputKind::Key, key, 0});
@@ -1983,14 +2017,17 @@ void draw_sidebar() {
     button(L.close, g_toggleName, false, 0.17f);
 
     // Search
-    rframe(L.search, theme::Surface, g_query.empty() ? ui::Color{255, 255, 255, 16} : theme::Accent, 10 * u);
+    rframe(L.search, theme::Surface, (g_searchFocused || !g_query.empty()) ? theme::Accent : ui::Color{255, 255, 255, 16}, 10 * u);
     icon(IcoSearch, R{L.search.x + 13 * u, L.search.y + (L.search.h - 16 * u) * 0.5f, 16 * u, 16 * u}, theme::TextMuted);
     const R field{L.search.x + 38 * u, L.search.y, L.search.w - 48 * u, L.search.h};
     const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count();
-    if (g_query.empty())
-        text_mid("Buscar item, categoria ou bairro", field, 0.21f, theme::TextMuted);
-    else
-        text_mid(fit(g_query, field.w - 10 * u, 0.22f) + ((ms / 500) % 2 ? "|" : ""), field, 0.22f, theme::Text);
+    const char* caret = (ms / 500) % 2 ? "|" : "";
+    if (g_query.empty()) {
+        if (g_searchFocused) text_mid(caret, field, 0.22f, theme::Text);
+        else text_mid("Buscar item, categoria ou bairro", field, 0.21f, theme::TextMuted);
+    } else {
+        text_mid(fit(g_query, field.w - 10 * u, 0.22f) + caret, field, 0.22f, theme::Text);
+    }
 
     // Show all / hide all (segmented), then the "hide collected" switch.
     rrect(L.seg, theme::Surface, 10 * u);
@@ -2556,6 +2593,7 @@ void open_map() {
     g_restoreControlFrames = 0;
     log_line("Tekila Map: mapa aberto");
     g_query.clear();
+    g_searchFocused = false;
     g_results.clear();
     if (g_blipsReady) {
         const auto p = player_pos();
@@ -2577,6 +2615,7 @@ void open_map() {
 void close_map() {
     if (g_mapOpen) log_line("Tekila Map: mapa fechado");
     g_mapOpen = false;
+    g_searchFocused = false;
     g_captureInput = false;
     const unsigned long long nowMs = GetTickCount64();
     g_closedAtMs = nowMs;
@@ -2638,6 +2677,8 @@ void handle_click(float x, float y) {
         return;
     }
     if (L.close.contains(x, y)) { close_map(); return; }
+    if (L.search.contains(x, y)) { g_searchFocused = true; return; }
+    g_searchFocused = false;
     for (int i = 0; i < 3; ++i) {
         if (!L.actions[i].contains(x, y)) continue;
         if (i == 0) set_kinds_visible(true);
