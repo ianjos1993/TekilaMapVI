@@ -245,9 +245,27 @@ RECT g_savedClip{};
 bool g_hadClip = false;
 Clock::time_point g_openedAt{};
 bool g_drawOwnCursor = false;               // fallback when the game keeps the cursor hidden
+bool g_forceSoftwareCursor = false;         // config.txt cursor=software or TEKILA_MAP_SOFTWARE_CURSOR=1
+std::atomic<int> g_wndMouseX{0}, g_wndMouseY{0};
+std::atomic<unsigned long long> g_wndMouseMs{0};
 float g_gpsX = 0, g_gpsY = 0, g_gpsZ = 0;
 bool g_gpsSet = false;
 std::atomic<long> g_clipL{0}, g_clipT{0}, g_clipR{0}, g_clipB{0};
+
+const char* wine_version() {
+    static const char* cached = []() -> const char* {
+        HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+        if (!ntdll) return nullptr;
+        using GetVerFn = const char* (__cdecl*)();
+        auto fn = reinterpret_cast<GetVerFn>(GetProcAddress(ntdll, "wine_get_version"));
+        if (!fn) return nullptr;
+        const char* ver = fn();
+        return ver ? ver : "unknown";
+    }();
+    return cached;
+}
+
+bool is_wine() { return wine_version() != nullptr; }
 float g_mx = -1.0f, g_my = -1.0f; // cursor in client pixels
 bool g_leftHeld = false, g_dragging = false, g_pressOnMap = false;
 float g_pressX = 0, g_pressY = 0, g_pressCx = 0, g_pressCy = 0;
@@ -370,18 +388,28 @@ void load_config(const std::filesystem::path& folder) {
         {"HOME", 0x24}, {"END", 0x23}, {"INSERT", 0x2D}, {"PAGEUP", 0x21}, {"PAGEDOWN", 0x22}, {"PAUSE", 0x13},
         {"SCROLLLOCK", 0x91}, {"F1", 0x70}, {"F2", 0x71}, {"F3", 0x72}, {"F4", 0x73}, {"F5", 0x74}, {"F6", 0x75},
         {"F7", 0x76}, {"F8", 0x77}, {"F9", 0x78}, {"F10", 0x79}, {"F11", 0x7A}, {"F12", 0x7B}};
+    char envCur[16]{};
+    if (GetEnvironmentVariableA("TEKILA_MAP_SOFTWARE_CURSOR", envCur, sizeof(envCur)) > 0 && envCur[0] != '0')
+        g_forceSoftwareCursor = true;
     const auto path = folder / "config.txt";
     std::ifstream in(path, std::ios::binary);
     if (!in) {
         std::ofstream out(path, std::ios::binary);
         out << "# Tekila Map - configuracao\r\n"
                "# Tecla que abre/fecha o mapa: Home, End, Insert, PageUp, PageDown, Pause, ScrollLock ou F1 a F12\r\n"
-               "tecla=Home\r\n";
+               "tecla=Home\r\n"
+               "# Cursor desenhado pelo mapa (util no Linux/Steam Deck/Gamescope): cursor=software\r\n";
         return;
     }
     std::string row;
     while (std::getline(in, row)) {
         if (!row.empty() && row.back() == '\r') row.pop_back();
+        if (row.rfind("cursor=", 0) == 0) {
+            std::string val = row.substr(7);
+            for (char& c : val) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            if (val == "software" || val == "1" || val == "on") g_forceSoftwareCursor = true;
+            continue;
+        }
         if (row.rfind("tecla=", 0) != 0) continue;
         std::string name = row.substr(6);
         std::string upper;
@@ -1338,8 +1366,26 @@ LRESULT CALLBACK game_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         }
         if ((msg >= WM_MOUSEMOVE && msg <= WM_MOUSEHWHEEL) || msg == WM_XBUTTONDOWN || msg == WM_XBUTTONUP ||
             msg == WM_XBUTTONDBLCLK || msg == WM_NCLBUTTONDOWN || msg == WM_NCLBUTTONUP || msg == WM_NCRBUTTONDOWN ||
-            msg == WM_NCRBUTTONUP)
+            msg == WM_NCRBUTTONUP) {
+            if (msg == WM_MOUSEMOVE || msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP || msg == WM_RBUTTONDOWN) {
+                g_wndMouseX = static_cast<short>(LOWORD(lParam));
+                g_wndMouseY = static_cast<short>(HIWORD(lParam));
+                g_wndMouseMs = GetTickCount64();
+            }
+            // Fallback when WH_MOUSE_LL did not intercept (e.g. Wine-Wayland / Gamescope on Linux):
+            // On Windows WH_MOUSE_LL consumes these clicks before game_wndproc, so there is zero double-firing.
+            if (g_captureInput.load()) {
+                switch (msg) {
+                case WM_LBUTTONDOWN: g_swallowL = true; push_event({InputKind::LeftDown, 0, 0}); break;
+                case WM_LBUTTONUP: g_swallowL = false; push_event({InputKind::LeftUp, 0, 0}); break;
+                case WM_RBUTTONDOWN: g_swallowR = true; push_event({InputKind::RightDown, 0, 0}); break;
+                case WM_RBUTTONUP: g_swallowR = false; break;
+                case WM_MOUSEWHEEL: push_event({InputKind::Wheel, 0, static_cast<short>(HIWORD(wParam))}); break;
+                default: break;
+                }
+            }
             return 0; // mouse stays on the map
+        }
     }
     return CallWindowProcW(g_origProc, hwnd, msg, wParam, lParam);
 }
@@ -1400,16 +1446,27 @@ void update_screen_and_mouse() {
     g_clipL = rect.left; g_clipT = rect.top; g_clipR = rect.right; g_clipB = rect.bottom;
     if (!g_mapOpen) { g_mx = g_my = -1.0f; return; }
     POINT cursor{};
-    GetCursorPos(&cursor);
-    g_mx = static_cast<float>(cursor.x - rect.left);
-    g_my = static_cast<float>(cursor.y - rect.top);
-    // Keep the cursor inside the game while the map is open (games often clip it to a point).
-    ClipCursor(&rect);
-    // If the game still hides the Windows cursor, draw a light one instead.
-    CURSORINFO info{};
-    info.cbSize = sizeof(info);
-    if (Clock::now() - g_openedAt > std::chrono::milliseconds(400) && GetCursorInfo(&info))
-        g_drawOwnCursor = (info.flags & CURSOR_SHOWING) == 0;
+    const bool gotCursor = GetCursorPos(&cursor) != 0;
+    const unsigned long long nowMs = GetTickCount64();
+    const bool freshWndMouse = is_wine() && g_wndMouseMs.load() != 0 && (nowMs - g_wndMouseMs.load()) < 500;
+    if (freshWndMouse || !gotCursor) {
+        g_mx = static_cast<float>(g_wndMouseX.load());
+        g_my = static_cast<float>(g_wndMouseY.load());
+    } else {
+        g_mx = static_cast<float>(cursor.x - rect.left);
+        g_my = static_cast<float>(cursor.y - rect.top);
+    }
+    // Keep the cursor free on Wine/Wayland (avoid triggering pointer confinement) and inside the game on Windows.
+    if (is_wine()) ClipCursor(nullptr);
+    else ClipCursor(&rect);
+    // If the game still hides the Windows cursor (or GetCursorInfo is unavailable on Wine/Gamescope), draw our own.
+    if (g_forceSoftwareCursor) {
+        g_drawOwnCursor = true;
+    } else if (Clock::now() - g_openedAt > std::chrono::milliseconds(400)) {
+        CURSORINFO info{};
+        info.cbSize = sizeof(info);
+        g_drawOwnCursor = !GetCursorInfo(&info) || (info.flags & CURSOR_SHOWING) == 0;
+    }
 }
 
 // ============================================================================
@@ -2842,6 +2899,9 @@ void ScriptMain(void*) {
     rebuild_map_target();
     const auto startedAt = Clock::now();
     g_lastNearbyRefresh = startedAt;
+    if (const char* wv = wine_version()) {
+        log_line(std::string("Tekila Map: Wine/Proton ") + wv + " detectado (modo Linux ativo)");
+    }
     log_line("Tekila Map: iniciado; " + std::to_string(kPointCount) + " pontos em " + std::to_string(kKindCount) +
              " categorias. " + g_toggleName + " abre o mapa");
 
